@@ -1,0 +1,17 @@
+# ignore all files and folders starting with an underscore
+_*
+_*/
+
+# Textify
+codebase.txt
+
+# Dependencies & Build
+node_modules/
+dist/
+.wrangler/
+
+# Local env & OS
+.env
+.env.local
+.env.*.local
+.DS_Store

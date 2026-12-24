@@ -1,0 +1,3851 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Previs Bot — 3D Storyboard & Camera Studio</title>
+<style>
+  :root {
+    --bg: #0c0e13;
+    --panel: rgba(17, 20, 28, 0.86);
+    --panel-solid: #12151e;
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --panel-hover: rgba(255, 255, 255, 0.06);
+    --text: #eef1f7;
+    --text-dim: #9aa3b5;
+    --text-muted: #667085;
+    --accent: #f59e0b;
+    --accent-soft: rgba(245, 158, 11, 0.16);
+    --cyan: #38bdf8;
+    --cyan-soft: rgba(56, 189, 248, 0.15);
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.16);
+    --success: #22c55e;
+    --radius: 10px;
+    --radius-sm: 6px;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --font: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input[type="text"],
+  input[type="number"],
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  #viewport {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: default;
+  }
+
+  #viewport.fps-locked {
+    cursor: none;
+  }
+
+  /* Custom scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
+
+  /* HUD Layer (excluded from WebGL canvas screenshots!) */
+  .hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 0.2s ease;
+  }
+
+  .hud.hidden-ui .ui-chrome {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .ui-chrome {
+    pointer-events: auto;
+    transition: opacity 0.18s ease, transform 0.22s ease;
+  }
+
+  /* Flash overlay on screenshot */
+  #flash {
+    position: fixed;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 90;
+    transition: opacity 0.28s ease-out;
+  }
+  #flash.active {
+    opacity: 0.72;
+    transition: none;
+  }
+
+  /* Frame guides (pure HTML overlay so excluded from screenshots) */
+  #frame-guide {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #frame-box {
+    position: relative;
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);
+    display: none;
+  }
+  #frame-box.show { display: block; }
+  #frame-box.no-matte { box-shadow: none; }
+  .thirds-grid {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+  }
+  .thirds-grid.show { display: block; }
+  .thirds-grid .v1, .thirds-grid .v2, .thirds-grid .h1, .thirds-grid .h2 {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.28);
+  }
+  .thirds-grid .v1 { left: 33.333%; top: 0; bottom: 0; width: 1px; }
+  .thirds-grid .v2 { left: 66.666%; top: 0; bottom: 0; width: 1px; }
+  .thirds-grid .h1 { top: 33.333%; left: 0; right: 0; height: 1px; }
+  .thirds-grid .h2 { top: 66.666%; left: 0; right: 0; height: 1px; }
+
+  /* Full-screen thirds if no frame guide ratio selected */
+  #full-thirds {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* FPS Crosshair */
+  #crosshair {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 12;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  #crosshair.show { opacity: 0.85; }
+  #crosshair::before, #crosshair::after {
+    content: "";
+    position: absolute;
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 3px rgba(0,0,0,0.8);
+  }
+  #crosshair::before { left: 50%; top: 0; bottom: 0; width: 1.5px; transform: translateX(-50%); }
+  #crosshair::after { top: 50%; left: 0; right: 0; height: 1.5px; transform: translateY(-50%); }
+
+  /* Glass Panels */
+  .glass {
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--panel-border);
+    box-shadow: var(--shadow);
+  }
+
+  /* Top Bar */
+  #topbar {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 12px;
+    z-index: 20;
+    max-width: calc(100vw - 24px);
+    flex-wrap: nowrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 8px 0 4px;
+    border-right: 1px solid var(--panel-border);
+    margin-right: 2px;
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  .sep {
+    width: 1px;
+    height: 20px;
+    background: var(--panel-border);
+    margin: 0 2px;
+  }
+
+  button, .btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.08s;
+  }
+  button:hover { background: var(--panel-hover); }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-outline {
+    border-color: var(--panel-border);
+    background: rgba(255,255,255,0.03);
+  }
+  .btn-outline:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18); }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #111318;
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: #fbbf24; }
+
+  .btn-cyan {
+    background: var(--cyan-soft);
+    border-color: rgba(56, 189, 248, 0.35);
+    color: #7dd3fc;
+  }
+  .btn-cyan:hover { background: rgba(56, 189, 248, 0.25); }
+
+  .btn-danger {
+    background: var(--danger-soft);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #fca5a5;
+  }
+  .btn-danger:hover { background: rgba(239, 68, 68, 0.28); }
+
+  .btn-sm {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .btn-icon {
+    padding: 5px 6px;
+    min-width: 26px;
+  }
+
+  .btn.active {
+    background: var(--accent-soft);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fcd34d;
+  }
+
+  .badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.12);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .badge.accent {
+    background: var(--accent);
+    color: #111;
+  }
+
+  kbd {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: var(--text-dim);
+  }
+
+  /* Left & Right Side Docks */
+  .dock {
+    position: fixed;
+    top: 60px;
+    bottom: 14px;
+    width: 282px;
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 15;
+  }
+  #left-dock { left: 12px; }
+  #right-dock { right: 12px; width: 296px; }
+  .dock.collapsed {
+    bottom: auto;
+    height: auto;
+  }
+  .dock.collapsed .dock-body,
+  .dock.collapsed .dock-tabs { display: none; }
+
+  .dock-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--panel-border);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .dock-tabs {
+    display: flex;
+    padding: 6px;
+    gap: 4px;
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .dock-tab {
+    flex: 1;
+    padding: 6px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+    border-radius: 6px;
+    background: transparent;
+  }
+  .dock-tab.active {
+    background: rgba(255,255,255,0.09);
+    color: var(--text);
+  }
+
+  .dock-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tab-pane { display: none; flex-direction: column; gap: 8px; }
+  .tab-pane.active { display: flex; }
+
+  /* Cards / Lists */
+  .list-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: rgba(255,255,255,0.025);
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .list-item:hover { background: rgba(255,255,255,0.06); }
+  .list-item.selected {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: var(--accent-soft);
+  }
+  .list-item.live-cam {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: var(--cyan-soft);
+  }
+
+  .color-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.35);
+    flex-shrink: 0;
+  }
+
+  .item-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .item-name {
+    font-weight: 600;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+  }
+
+  .item-actions {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  /* Section blocks */
+  .section {
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 8px;
+    background: rgba(255,255,255,0.02);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .section-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Form controls */
+  label.field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .row > * { min-width: 0; }
+  .grow { flex: 1; }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+
+  input[type="text"],
+  input[type="number"],
+  select {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 11.5px;
+    padding: 5px 7px;
+    outline: none;
+    transition: border-color 0.14s;
+  }
+  input[type="text"]:focus,
+  input[type="number"]:focus,
+  select:focus {
+    border-color: var(--accent);
+  }
+  select option {
+    background: #141821;
+    color: var(--text);
+  }
+
+  input[type="color"] {
+    width: 30px;
+    height: 24px;
+    border: 1px solid var(--panel-border);
+    border-radius: 5px;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 1px; }
+  input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3px; }
+
+  /* Slider rows */
+  .slider-row {
+    display: grid;
+    grid-template-columns: 20px 1fr 44px;
+    align-items: center;
+    gap: 6px;
+  }
+  .slider-row.wide-label {
+    grid-template-columns: 62px 1fr 42px;
+  }
+  .axis-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-align: center;
+    padding: 2px 0;
+    border-radius: 4px;
+    color: #fff;
+  }
+  .axis-x { background: rgba(239, 68, 68, 0.45); color: #fecaca; }
+  .axis-y { background: rgba(34, 197, 94, 0.45); color: #bbf7d0; }
+  .axis-z { background: rgba(59, 130, 246, 0.45); color: #bfdbfe; }
+  .slider-val {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-dim);
+    text-align: right;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.14);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--text);
+    border: 2px solid #161922;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    cursor: pointer;
+    transition: transform 0.1s, background 0.1s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+    background: var(--accent);
+  }
+
+  /* Quick Color Swatches */
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .swatch {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.22);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.1s;
+  }
+  .swatch:hover { transform: scale(1.18); border-color: #fff; }
+
+  /* Interactive Limb Picker SVG */
+  .limb-diagram {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 8px;
+    padding: 6px 4px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .limb-diagram svg {
+    width: 158px;
+    height: 186px;
+    overflow: visible;
+  }
+  .joint-node {
+    fill: rgba(255,255,255,0.18);
+    stroke: rgba(255,255,255,0.55);
+    stroke-width: 1.5;
+    cursor: pointer;
+    transition: fill 0.12s, stroke 0.12s, r 0.12s;
+  }
+  .joint-node:hover {
+    fill: rgba(56, 189, 248, 0.6);
+    stroke: #7dd3fc;
+  }
+  .joint-node.selected {
+    fill: var(--accent);
+    stroke: #fff;
+    stroke-width: 2;
+  }
+  .bone-line {
+    stroke: rgba(255,255,255,0.28);
+    stroke-width: 4;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+  .limb-hint {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    text-align: center;
+    margin-top: 2px;
+  }
+
+  /* Bottom Status / FPS Bar */
+  #bottom-bar {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 99px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-dim);
+    z-index: 16;
+    white-space: nowrap;
+    max-width: calc(100vw - 640px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #bottom-bar.fps-active {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(12, 18, 28, 0.9);
+    color: var(--text);
+    max-width: calc(100vw - 32px);
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 700;
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
+    color: #7dd3fc;
+  }
+  .live-pill.pilot { color: #fca5a5; }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: pulse 1.6s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  /* Toast */
+  #toast-container {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 60;
+  }
+  .toast {
+    background: rgba(15, 19, 28, 0.94);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-left: 3px solid var(--accent);
+    color: var(--text);
+    padding: 7px 13px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    animation: toastIn 0.2s ease;
+  }
+  .toast.cyan { border-left-color: var(--cyan); }
+  .toast.green { border-left-color: var(--success); }
+  .toast.red { border-left-color: var(--danger); }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Modal (Screenshot Gallery) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+
+  .modal {
+    width: min(920px, 100%);
+    max-height: 86vh;
+    background: var(--panel-solid);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.7);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--panel-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .modal-title {
+    font-size: 14px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .shot-card {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .shot-thumb {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    background: #000;
+    cursor: zoom-in;
+    display: block;
+  }
+  .shot-meta {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .shot-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shot-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+  }
+
+  /* Lightbox */
+  #lightbox {
+    z-index: 70;
+    cursor: zoom-out;
+  }
+  #lightbox img {
+    max-width: 94vw;
+    max-height: 88vh;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.18);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+    cursor: default;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 20px 10px;
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+
+  .pill-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .pill-check input { accent-color: var(--accent); cursor: pointer; }
+
+  .muted-note {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  @media (max-width: 900px) {
+    .dock { width: 240px; }
+    #right-dock { width: 250px; }
+    #bottom-bar { display: none; }
+    .brand span { display: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<canvas id="viewport"></canvas>
+
+<!-- Pure HTML overlays (never captured by WebGL screenshot!) -->
+<div id="frame-guide">
+  <div id="frame-box">
+    <div class="thirds-grid" id="guide-thirds">
+      <div class="v1"></div><div class="v2"></div><div class="h1"></div><div class="h2"></div>
+    </div>
+  </div>
+</div>
+<div id="full-thirds" class="thirds-grid">
+  <div class="v1"></div><div class="v2"></div><div class="h1"></div><div class="h2"></div>
+</div>
+<div id="crosshair"></div>
+<div id="flash"></div>
+
+<!-- Main HUD -->
+<div class="hud" id="hud">
+
+  <!-- Top Toolbar -->
+  <div id="topbar" class="glass ui-chrome">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <span>PREVIS BOT</span>
+    </div>
+
+    <button id="btn-fps" class="btn-cyan" title="Walk & fly in first-person (Esc to unlock mouse)">
+      <span id="fps-btn-label">Walk FPS</span>
+      <kbd>Click</kbd>
+    </button>
+
+    <button id="btn-drop-cam" class="btn-outline" title="Create a stationary camera at your current POV (Ctrl+G or Ctrl+Enter)">
+      <span>+ Drop Cam</span>
+      <kbd>Ctrl+G</kbd>
+    </button>
+
+    <div class="sep"></div>
+
+    <button id="btn-shot" class="btn-primary" title="Capture clean screenshot of current camera view without HUD (F)">
+      <span>Snap Shot</span>
+      <kbd>F</kbd>
+    </button>
+
+    <button id="btn-gallery" class="btn-outline" title="View & download captured screenshots">
+      <span>Takes</span>
+      <span class="badge" id="shot-count">0</span>
+    </button>
+
+    <div class="sep"></div>
+
+    <button id="btn-save" class="btn-outline" title="Save project to .json file">Save</button>
+    <button id="btn-load" class="btn-outline" title="Load project from .json file">Load</button>
+    <input type="file" id="file-load" accept=".json,application/json" style="display:none" />
+
+    <div class="sep"></div>
+
+    <button id="btn-toggle-hud" class="btn-icon btn-outline" title="Hide/Show UI Panels (H)">UI</button>
+  </div>
+
+  <!-- Left Dock: Bots / Cameras / Scene -->
+  <div id="left-dock" class="dock glass ui-chrome">
+    <div class="dock-header">
+      <span>Outliner</span>
+      <button class="btn-icon btn-sm" id="btn-collapse-left" title="Collapse panel">−</button>
+    </div>
+    <div class="dock-tabs">
+      <button class="dock-tab active" data-tab="bots">Bots</button>
+      <button class="dock-tab" data-tab="cameras">Cameras</button>
+      <button class="dock-tab" data-tab="scene">Scene</button>
+    </div>
+    <div class="dock-body">
+
+      <!-- BOTS TAB -->
+      <div class="tab-pane active" id="tab-bots">
+        <button id="btn-add-bot" class="btn-primary" style="width:100%">+ Summon Bot Buddy</button>
+        <div id="bot-list" style="display:flex;flex-direction:column;gap:5px;"></div>
+      </div>
+
+      <!-- CAMERAS TAB -->
+      <div class="tab-pane" id="tab-cameras">
+        <button id="btn-add-cam-panel" class="btn-cyan" style="width:100%">+ Save Current POV as Camera</button>
+        <div id="cam-list" style="display:flex;flex-direction:column;gap:5px;"></div>
+
+        <div class="section" style="margin-top:4px;">
+          <div class="section-title">Viewfinder Guides (HUD only)</div>
+          <label class="field">
+            Aspect Frame
+            <select id="sel-frame-guide">
+              <option value="none">None (Full Viewport)</option>
+              <option value="16:9">16:9 Widescreen</option>
+              <option value="2.39:1">2.39:1 Cinemascope</option>
+              <option value="4:3">4:3 Classic Academy</option>
+              <option value="1:1">1:1 Square</option>
+              <option value="9:16">9:16 Vertical Reel</option>
+            </select>
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="chk-thirds" />
+            Rule of Thirds Grid
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="chk-show-rigs" checked />
+            Show Camera Rigs in 3D
+          </label>
+          <div class="muted-note">Tip: Press <kbd>1</kbd> for Camera Man, <kbd>2</kbd>–<kbd>9</kbd> for stationary cams.</div>
+        </div>
+      </div>
+
+      <!-- SCENE TAB -->
+      <div class="tab-pane" id="tab-scene">
+        <div class="section">
+          <div class="section-title">Lighting Mood</div>
+          <div class="grid-2">
+            <button class="btn-outline btn-sm mood-btn active" data-mood="studio">Studio</button>
+            <button class="btn-outline btn-sm mood-btn" data-mood="daylight">Daylight</button>
+            <button class="btn-outline btn-sm mood-btn" data-mood="golden">Golden Hr</button>
+            <button class="btn-outline btn-sm mood-btn" data-mood="soundstage">Dark Stage</button>
+          </div>
+          <label class="pill-check">
+            <input type="checkbox" id="chk-grid" checked />
+            Show Floor Meter Grid
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="chk-grid-in-shot" checked />
+            Keep Grid in Screenshots
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="chk-auto-dl" />
+            Auto-download Taken Screenshots
+          </label>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Stage Props</div>
+          <div class="grid-2">
+            <button class="btn-outline btn-sm prop-add" data-type="cube">+ Block</button>
+            <button class="btn-outline btn-sm prop-add" data-type="pillar">+ Pillar</button>
+            <button class="btn-outline btn-sm prop-add" data-type="table">+ Table</button>
+            <button class="btn-outline btn-sm prop-add" data-type="chair">+ Chair</button>
+            <button class="btn-outline btn-sm prop-add" data-type="stairs">+ Stairs</button>
+            <button class="btn-outline btn-sm prop-add" data-type="wall">+ Wall</button>
+          </div>
+          <div id="prop-list" style="display:flex;flex-direction:column;gap:4px;"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Project</div>
+          <div class="grid-2">
+            <button id="btn-save-2" class="btn-outline btn-sm">Export JSON</button>
+            <button id="btn-load-2" class="btn-outline btn-sm">Import JSON</button>
+          </div>
+          <button id="btn-reset-scene" class="btn-danger btn-sm">Reset Default Scene</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Right Dock: Inspector -->
+  <div id="right-dock" class="dock glass ui-chrome">
+    <div class="dock-header">
+      <span id="inspector-title">Inspector</span>
+      <button class="btn-icon btn-sm" id="btn-collapse-right" title="Collapse panel">−</button>
+    </div>
+    <div class="dock-body" id="inspector-body"></div>
+  </div>
+
+  <!-- Bottom HUD Hint Bar -->
+  <div id="bottom-bar" class="glass">
+    <span id="cam-status" class="live-pill"><span class="live-dot"></span>CAM MAN</span>
+    <span id="nav-hints">
+      <kbd>WASD</kbd> Move · <kbd>Space</kbd>/<kbd>Shift</kbd> Up/Down · <kbd>Scroll</kbd> Speed <span id="speed-readout">6.0</span> · <kbd>Ctrl+G</kbd> Drop Cam · <kbd>F</kbd> Shot · <kbd>Esc</kbd> Unlock
+    </span>
+  </div>
+
+</div>
+
+<!-- Toasts -->
+<div id="toast-container"></div>
+
+<!-- Screenshot Gallery Modal -->
+<div id="gallery-modal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Captured Takes <span class="badge" id="gallery-count">0</span></div>
+      <div class="row">
+        <label class="pill-check" style="margin-right:6px;">
+          <input type="checkbox" id="chk-auto-dl-modal" />
+          Auto-download
+        </label>
+        <button id="btn-dl-all" class="btn-cyan btn-sm">Download All</button>
+        <button id="btn-clear-shots" class="btn-danger btn-sm">Clear</button>
+        <button id="btn-close-gallery" class="btn-outline btn-sm">Close</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div id="gallery-empty" class="empty-state">
+        No screenshots yet. Frame a shot and click <strong>Snap Shot</strong> (or press <kbd>F</kbd>).<br/>
+        All captures exclude the HUD, crosshair, guides, gizmos, and camera rigs.
+      </div>
+      <div class="gallery-grid" id="gallery-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox Preview -->
+<div id="lightbox" class="modal-backdrop">
+  <img id="lightbox-img" src="" alt="Preview" />
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+
+/* ============================================================================
+   Constants & Presets
+============================================================================ */
+
+const JOINT_DEFS = [
+  { key: 'head',      label: 'Head',       min: [-60, -85, -45], max: [60, 85, 45] },
+  { key: 'torso',     label: 'Torso',      min: [-75, -75, -50], max: [75, 75, 50] },
+  { key: 'hips',      label: 'Hips / Pelvis', min: [-45, -60, -40], max: [45, 60, 40] },
+  { key: 'lShoulder', label: 'L Shoulder', min: [-180, -90, -165], max: [90, 90, 45] },
+  { key: 'lElbow',    label: 'L Elbow',    min: [-150, -60, -60],  max: [5, 60, 60] },
+  { key: 'rShoulder', label: 'R Shoulder', min: [-180, -90, -45],  max: [90, 90, 165] },
+  { key: 'rElbow',    label: 'R Elbow',    min: [-150, -60, -60],  max: [5, 60, 60] },
+  { key: 'lHip',      label: 'L Thigh',    min: [-135, -55, -70],  max: [65, 55, 25] },
+  { key: 'lKnee',     label: 'L Knee',     min: [0, -25, -15],     max: [145, 25, 15] },
+  { key: 'rHip',      label: 'R Thigh',    min: [-135, -55, -25],  max: [65, 55, 70] },
+  { key: 'rKnee',     label: 'R Knee',     min: [0, -25, -15],     max: [145, 25, 15] },
+];
+
+const ZERO_POSE = () => Object.fromEntries(JOINT_DEFS.map(j => [j.key, [0, 0, 0]]));
+
+const POSE_PRESETS = {
+  Idle: {
+    head: [4, 0, 0], torso: [2, 0, 0], hips: [0, 0, 0],
+    lShoulder: [6, 0, 10], lElbow: [-18, 0, 0],
+    rShoulder: [6, 0, -10], rElbow: [-18, 0, 0],
+    lHip: [-3, 6, -3], lKnee: [6, 0, 0],
+    rHip: [-3, -6, 3], rKnee: [6, 0, 0],
+  },
+  'T-Pose': {
+    head: [0, 0, 0], torso: [0, 0, 0], hips: [0, 0, 0],
+    lShoulder: [0, 0, 88], lElbow: [0, 0, 0],
+    rShoulder: [0, 0, -88], rElbow: [0, 0, 0],
+    lHip: [0, 0, 0], lKnee: [0, 0, 0],
+    rHip: [0, 0, 0], rKnee: [0, 0, 0],
+  },
+  Wave: {
+    head: [-6, -12, 8], torso: [-4, -10, 4], hips: [0, 8, 0],
+    lShoulder: [10, 0, 14], lElbow: [-22, 0, 0],
+    rShoulder: [-15, 0, -142], rElbow: [-55, 0, 22],
+    lHip: [-4, 8, -4], lKnee: [8, 0, 0],
+    rHip: [4, -6, 5], rKnee: [2, 0, 0],
+  },
+  Walk: {
+    head: [2, 4, 0], torso: [6, -10, 0], hips: [0, 8, 0],
+    lShoulder: [-34, 0, 8], lElbow: [-35, 0, 0],
+    rShoulder: [30, 0, -8], rElbow: [-22, 0, 0],
+    lHip: [22, 0, 0], lKnee: [14, 0, 0],
+    rHip: [-32, 0, 0], rKnee: [18, 0, 0],
+  },
+  Run: {
+    head: [10, 0, 0], torso: [18, -16, 0], hips: [4, 14, 0],
+    lShoulder: [-65, 0, 12], lElbow: [-95, 0, 0],
+    rShoulder: [52, 0, -12], rElbow: [-85, 0, 0],
+    lHip: [42, 0, 0], lKnee: [62, 0, 0],
+    rHip: [-58, 0, 0], rKnee: [24, 0, 0],
+  },
+  Sit: {
+    head: [5, 0, 0], torso: [-4, 0, 0], hips: [0, 0, 0],
+    lShoulder: [-22, 10, 10], lElbow: [-48, 0, 0],
+    rShoulder: [-22, -10, -10], rElbow: [-48, 0, 0],
+    lHip: [-88, 8, -4], lKnee: [88, 0, 0],
+    rHip: [-88, -8, 4], rKnee: [88, 0, 0],
+  },
+  Point: {
+    head: [-4, -18, 0], torso: [4, -16, 0], hips: [0, 10, 0],
+    lShoulder: [10, 0, 16], lElbow: [-32, 0, 0],
+    rShoulder: [-88, -14, -8], rElbow: [-6, 0, 0],
+    lHip: [-10, 12, -8], lKnee: [14, 0, 0],
+    rHip: [12, -8, 8], rKnee: [6, 0, 0],
+  },
+  Cheer: {
+    head: [-16, 0, 0], torso: [-10, 0, 0], hips: [0, 0, 0],
+    lShoulder: [-150, 0, 28], lElbow: [-22, 0, 0],
+    rShoulder: [-150, 0, -28], rElbow: [-22, 0, 0],
+    lHip: [-10, 12, -10], lKnee: [18, 0, 0],
+    rHip: [-10, -12, 10], rKnee: [18, 0, 0],
+  },
+  Hero: {
+    head: [-12, 14, -4], torso: [34, -18, 8], hips: [10, 10, 0],
+    lShoulder: [-20, 0, 34], lElbow: [-40, 0, 0],
+    rShoulder: [-72, -18, -12], rElbow: [-12, 0, 0],
+    lHip: [-98, 22, -16], lKnee: [102, 0, 0],
+    rHip: [34, -18, 12], rKnee: [78, 0, 0],
+  },
+  Think: {
+    head: [16, 12, 10], torso: [10, 6, 0], hips: [0, -6, 0],
+    lShoulder: [-38, 28, 14], lElbow: [-108, 0, -28],
+    rShoulder: [-56, -24, -12], rElbow: [-124, 0, 32],
+    lHip: [-4, 8, -4], lKnee: [8, 0, 0],
+    rHip: [-4, -8, 4], rKnee: [8, 0, 0],
+  },
+};
+
+const COLOR_SWATCHES = [
+  '#38bdf8', '#f59e0b', '#f43f5e', '#22c55e',
+  '#a855f7', '#fb923c', '#e2e8f0', '#334155',
+  '#14b8a6', '#eab308', '#ec4899', '#6366f1',
+];
+
+const LENS_PRESETS = [
+  { label: '18mm', fov: 67 },
+  { label: '24mm', fov: 53 },
+  { label: '35mm', fov: 38 },
+  { label: '50mm', fov: 27 },
+  { label: '85mm', fov: 16 },
+];
+
+const LIGHTING_MOODS = {
+  studio: {
+    bg: 0x1a1f29,
+    fog: 0x1a1f29,
+    fogNear: 28, fogFar: 85,
+    floor: 0x262c38,
+    grid1: 0x455066, grid2: 0x2f3747,
+    hemiSky: 0xdbeafe, hemiGround: 0x1f2430, hemiInt: 0.72,
+    keyColor: 0xfff3e0, keyInt: 2.1, keyPos: [9, 14, 10],
+    fillColor: 0x7dd3fc, fillInt: 0.75, fillPos: [-10, 7, 5],
+    rimColor: 0xfbbf24, rimInt: 0.9, rimPos: [-4, 8, -11],
+  },
+  daylight: {
+    bg: 0x9ec5e8,
+    fog: 0xbad6ef,
+    fogNear: 35, fogFar: 110,
+    floor: 0xd6d2c8,
+    grid1: 0xa49e90, grid2: 0xc2bdb2,
+    hemiSky: 0xffffff, hemiGround: 0x8f8878, hemiInt: 0.95,
+    keyColor: 0xfff8e7, keyInt: 2.6, keyPos: [14, 22, 12],
+    fillColor: 0x93c5fd, fillInt: 0.5, fillPos: [-10, 8, -6],
+    rimColor: 0xffffff, rimInt: 0.35, rimPos: [0, 10, -14],
+  },
+  golden: {
+    bg: 0x3b2a34,
+    fog: 0x5c3c3a,
+    fogNear: 26, fogFar: 85,
+    floor: 0x4a3b38,
+    grid1: 0x806055, grid2: 0x574540,
+    hemiSky: 0xffb38a, hemiGround: 0x2b2029, hemiInt: 0.65,
+    keyColor: 0xff9f45, keyInt: 2.9, keyPos: [18, 6.5, 8],
+    fillColor: 0x60a5fa, fillInt: 0.65, fillPos: [-12, 9, -6],
+    rimColor: 0xfde68a, rimInt: 1.0, rimPos: [-8, 5, -12],
+  },
+  soundstage: {
+    bg: 0x07080c,
+    fog: 0x07080c,
+    fogNear: 20, fogFar: 65,
+    floor: 0x12141a,
+    grid1: 0x2a3040, grid2: 0x191d26,
+    hemiSky: 0x64748b, hemiGround: 0x090a0d, hemiInt: 0.32,
+    keyColor: 0xf8fafc, keyInt: 2.4, keyPos: [5, 11, 7],
+    fillColor: 0x38bdf8, fillInt: 0.55, fillPos: [-9, 4, 2],
+    rimColor: 0xf59e0b, rimInt: 1.25, rimPos: [0, 6, -9],
+  }
+};
+
+/* ============================================================================
+   Core Three.js Scene Setup
+============================================================================ */
+
+const canvas = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(LIGHTING_MOODS.studio.bg);
+scene.fog = new THREE.Fog(LIGHTING_MOODS.studio.fog, 28, 85);
+
+// Main active render camera (moves to Camera Man or Stationary Camera)
+const viewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 250);
+viewCamera.rotation.order = 'YXZ';
+
+// Lights
+const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1f2430, 0.72);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff3e0, 2.1);
+keyLight.position.set(9, 14, 10);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 55;
+const sc = 16;
+keyLight.shadow.camera.left = -sc;
+keyLight.shadow.camera.right = sc;
+keyLight.shadow.camera.top = sc;
+keyLight.shadow.camera.bottom = -sc;
+keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = 0.03;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.75);
+fillLight.position.set(-10, 7, 5);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xfbbf24, 0.9);
+rimLight.position.set(-4, 8, -11);
+scene.add(rimLight);
+
+// Floor & Grid
+const floorGeo = new THREE.PlaneGeometry(160, 160);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: LIGHTING_MOODS.studio.floor,
+  roughness: 0.88,
+  metalness: 0.08,
+});
+const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+floorMesh.rotation.x = -Math.PI / 2;
+floorMesh.receiveShadow = true;
+floorMesh.userData = { isFloor: true };
+scene.add(floorMesh);
+
+let gridHelper = new THREE.GridHelper(60, 60, LIGHTING_MOODS.studio.grid1, LIGHTING_MOODS.studio.grid2);
+gridHelper.position.y = 0.004;
+gridHelper.material.transparent = true;
+gridHelper.material.opacity = 0.72;
+scene.add(gridHelper);
+
+// Selection Ring on ground
+const selRingGeo = new THREE.RingGeometry(0.46, 0.54, 48);
+const selRingMat = new THREE.MeshBasicMaterial({
+  color: 0xf59e0b,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.85,
+  depthWrite: false,
+});
+const selectionRing = new THREE.Mesh(selRingGeo, selRingMat);
+selectionRing.rotation.x = -Math.PI / 2;
+selectionRing.position.y = 0.012;
+selectionRing.visible = false;
+scene.add(selectionRing);
+
+// TransformControls Gizmo (defensive for r160 / r169+)
+const transformControls = new TransformControls(viewCamera, canvas);
+transformControls.setSize(0.75);
+transformControls.setMode('translate');
+transformControls.setSpace('local');
+const tcHelper = typeof transformControls.getHelper === 'function'
+  ? transformControls.getHelper()
+  : transformControls;
+scene.add(tcHelper);
+
+/* ============================================================================
+   App State
+============================================================================ */
+
+const state = {
+  bots: [],        // Array of bot records { id, name, visible, ..., obj, joints, visorCanvas, ... }
+  cameras: [],     // Stationary cameras { id, name, position:[x,y,z], yaw, pitch, roll, fov, rig }
+  props: [],       // Stage props { id, name, type, color, mesh }
+  screenshots: [], // { id, dataUrl, cameraName, timestamp, width, height }
+  cameraMan: {
+    position: [0, 1.72, 5.4],
+    yaw: 0,
+    pitch: -0.07,
+    roll: 0,
+    fov: 50,
+    speed: 6.0,
+  },
+  activeCameraId: 'cameraman', // 'cameraman' or stationary cam id
+  selected: null,              // { kind: 'bot'|'cam'|'prop', id }
+  selectedJoint: 'rShoulder',
+  showAllJoints: false,
+  gizmoMode: 'translate',      // 'translate' | 'rotate' | 'joint' | 'none'
+  mood: 'studio',
+  showGrid: true,
+  keepGridInShot: true,
+  showCameraRigs: true,
+  autoDownload: false,
+  frameGuide: 'none',
+  showThirds: false,
+  hudHidden: false,
+  isPointerLocked: false,
+  isRightDragging: false,
+  botCounter: 1,
+  camCounter: 1,
+  propCounter: 1,
+};
+
+const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+const deg = (r) => THREE.MathUtils.radToDeg(r);
+const rad = (d) => THREE.MathUtils.degToRad(d);
+
+/* ============================================================================
+   Visor Expression Texture Generator
+============================================================================ */
+
+function drawVisorFace(ctx, w, h, expression, accentHex) {
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#090c14';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle screen scanlines
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 2);
+
+  ctx.save();
+  ctx.strokeStyle = accentHex;
+  ctx.fillStyle = accentHex;
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 10;
+
+  const lx = w * 0.31, rx = w * 0.69, cy = h * 0.48;
+
+  if (expression === 'neutral') {
+    roundRect(ctx, lx - 18, cy - 22, 36, 44, 16); ctx.fill();
+    roundRect(ctx, rx - 18, cy - 22, 36, 44, 16); ctx.fill();
+  } else if (expression === 'happy') {
+    ctx.beginPath(); ctx.arc(lx, cy + 12, 22, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, cy + 12, 22, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(w * 0.5, cy + 16, 18, 0.2, Math.PI - 0.2); ctx.stroke();
+  } else if (expression === 'surprised') {
+    ctx.beginPath(); ctx.arc(lx, cy - 4, 20, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, cy - 4, 20, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(w * 0.5, cy + 32, 9, 0, Math.PI * 2); ctx.fill();
+  } else if (expression === 'angry') {
+    ctx.beginPath(); ctx.moveTo(lx - 22, cy - 16); ctx.lineTo(lx + 18, cy + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx + 22, cy - 16); ctx.lineTo(rx - 18, cy + 4); ctx.stroke();
+    ctx.beginPath(); ctx.arc(lx, cy + 8, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx, cy + 8, 10, 0, Math.PI * 2); ctx.fill();
+  } else if (expression === 'sleepy') {
+    ctx.beginPath(); ctx.moveTo(lx - 20, cy + 4); ctx.lineTo(lx + 20, cy + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx - 20, cy + 4); ctx.lineTo(rx + 20, cy + 4); ctx.stroke();
+  } else if (expression === 'wink') {
+    roundRect(ctx, lx - 17, cy - 22, 34, 44, 15); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx, cy + 8, 20, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(w * 0.5, cy + 16, 18, 0.25, Math.PI - 0.25); ctx.stroke();
+  } else if (expression === 'love') {
+    drawHeart(ctx, lx, cy, 24); ctx.fill();
+    drawHeart(ctx, rx, cy, 24); ctx.fill();
+  } else if (expression === 'sunglasses') {
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 5;
+    roundRect(ctx, lx - 36, cy - 22, 72, 42, 10); ctx.fill(); ctx.stroke();
+    roundRect(ctx, rx - 36, cy - 22, 72, 42, 10); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(lx + 36, cy - 6); ctx.lineTo(rx - 36, cy - 6); ctx.stroke();
+    // glare
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(lx - 20, cy - 12); ctx.lineTo(lx - 8, cy + 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx - 20, cy - 12); ctx.lineTo(rx - 8, cy + 4); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawHeart(ctx, cx, cy, s) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.65);
+  ctx.bezierCurveTo(cx - s * 1.15, cy - s * 0.05, cx - s * 0.8, cy - s * 1.0, cx, cy - s * 0.35);
+  ctx.bezierCurveTo(cx + s * 0.8, cy - s * 1.0, cx + s * 1.15, cy - s * 0.05, cx, cy + s * 0.65);
+  ctx.closePath();
+}
+
+/* ============================================================================
+   Bot Buddy Builder
+============================================================================ */
+
+function getFinishProps(finish) {
+  switch (finish) {
+    case 'matte':    return { roughness: 0.86, metalness: 0.04 };
+    case 'glossy':   return { roughness: 0.16, metalness: 0.18 };
+    case 'metallic': return { roughness: 0.28, metalness: 0.82 };
+    default:         return { roughness: 0.42, metalness: 0.22 }; // satin
+  }
+}
+
+function buildBotVisual(bot) {
+  const root = new THREE.Group();
+  root.userData = { kind: 'bot', id: bot.id };
+
+  const fp = getFinishProps(bot.finish);
+  const matPrimary = new THREE.MeshStandardMaterial({ color: bot.colors.primary, ...fp });
+  const matSecondary = new THREE.MeshStandardMaterial({ color: bot.colors.secondary, roughness: 0.55, metalness: 0.35 });
+  const matAccent = new THREE.MeshStandardMaterial({
+    color: bot.colors.accent,
+    emissive: bot.colors.accent,
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
+    metalness: 0.2,
+  });
+
+  const visorCanvas = document.createElement('canvas');
+  visorCanvas.width = 256;
+  visorCanvas.height = 128;
+  const visorCtx = visorCanvas.getContext('2d');
+  drawVisorFace(visorCtx, 256, 128, bot.expression, bot.colors.accent);
+  const visorTex = new THREE.CanvasTexture(visorCanvas);
+  visorTex.colorSpace = THREE.SRGBColorSpace;
+  const matVisor = new THREE.MeshStandardMaterial({
+    map: visorTex,
+    emissiveMap: visorTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.85,
+    roughness: 0.15,
+    metalness: 0.1,
+  });
+
+  const tagMesh = (mesh, jointKey = null) => {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData = { kind: 'bot', id: bot.id, jointKey };
+    return mesh;
+  };
+
+  const joints = {};
+
+  // HIPS / PELVIS (y = 0.88 so feet land cleanly at y = 0.00!)
+  const hips = new THREE.Group();
+  hips.position.set(0, 0.88, 0);
+  root.add(hips);
+  joints.hips = hips;
+
+  const pelvisMesh = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.20), matSecondary), 'hips');
+  hips.add(pelvisMesh);
+
+  // Pelvis belt accent
+  const beltMesh = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.215), matAccent), 'hips');
+  beltMesh.position.set(0, 0.035, 0);
+  hips.add(beltMesh);
+
+  // TORSO
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.08, 0);
+  hips.add(torso);
+  joints.torso = torso;
+
+  const waist = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.10, 0.10, 16), matSecondary), 'torso');
+  waist.position.set(0, 0.04, 0);
+  torso.add(waist);
+
+  const chest = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.34, 0.24), matPrimary), 'torso');
+  chest.position.set(0, 0.25, 0);
+  torso.add(chest);
+
+  // Chest core badge
+  const core = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 20), matAccent), 'torso');
+  core.rotation.x = Math.PI / 2;
+  core.position.set(0, 0.27, 0.12);
+  torso.add(core);
+
+  // Shoulder pauldrons visual sockets
+  [-1, 1].forEach(side => {
+    const cap = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.078, 16, 12), matSecondary), 'torso');
+    cap.position.set(side * 0.23, 0.35, 0);
+    torso.add(cap);
+  });
+
+  // Back pack detail (makes rear view great for previs orientation!)
+  const pack = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.09), matSecondary), 'torso');
+  pack.position.set(0, 0.27, -0.15);
+  torso.add(pack);
+  const packLed = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.025, 0.02), matAccent), 'torso');
+  packLed.position.set(0, 0.33, -0.195);
+  torso.add(packLed);
+
+  // Neck + HEAD
+  const neck = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 16), matSecondary), 'head');
+  neck.position.set(0, 0.44, 0);
+  torso.add(neck);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.48, 0);
+  torso.add(head);
+  joints.head = head;
+
+  const headShapeGroup = new THREE.Group();
+  head.add(headShapeGroup);
+  const accessoryGroup = new THREE.Group();
+  head.add(accessoryGroup);
+
+  // Populate head style & accessory
+  const buildHeadGeometry = () => {
+    while (headShapeGroup.children.length) headShapeGroup.remove(headShapeGroup.children[0]);
+    const st = bot.headStyle;
+    if (st === 'boxy') {
+      const h = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.27), matPrimary), 'head');
+      h.position.set(0, 0.14, 0);
+      headShapeGroup.add(h);
+      const visor = tagMesh(new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.13), matVisor), 'head');
+      visor.position.set(0, 0.14, 0.138);
+      headShapeGroup.add(visor);
+    } else if (st === 'dome') {
+      const h = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.185, 24, 20), matPrimary), 'head');
+      h.position.set(0, 0.16, 0);
+      headShapeGroup.add(h);
+      const collar = tagMesh(new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.028, 10, 24), matSecondary), 'head');
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 0.015, 0);
+      headShapeGroup.add(collar);
+      const visor = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 16, -Math.PI * 0.34, Math.PI * 0.68, Math.PI * 0.26, Math.PI * 0.42), matVisor), 'head');
+      visor.rotation.y = Math.PI * 0.5;
+      visor.position.set(0, 0.16, 0.04);
+      headShapeGroup.add(visor);
+    } else if (st === 'sleek') {
+      const h = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.10, 12, 20), matPrimary), 'head');
+      h.rotation.z = Math.PI / 2;
+      h.position.set(0, 0.14, 0);
+      headShapeGroup.add(h);
+      const visor = tagMesh(new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.12), matVisor), 'head');
+      visor.position.set(0, 0.14, 0.136);
+      headShapeGroup.add(visor);
+    } else { // classic round
+      const h = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.165, 24, 20), matPrimary), 'head');
+      h.scale.set(1.08, 0.94, 0.98);
+      h.position.set(0, 0.145, 0);
+      headShapeGroup.add(h);
+      // Visor bezel
+      const bezel = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.15, 0.06), matSecondary), 'head');
+      bezel.position.set(0, 0.145, 0.135);
+      headShapeGroup.add(bezel);
+      const visor = tagMesh(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.12), matVisor), 'head');
+      visor.position.set(0, 0.145, 0.168);
+      headShapeGroup.add(visor);
+    }
+    // Cute ear hubs
+    [-1, 1].forEach(side => {
+      const ear = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 16), matSecondary), 'head');
+      ear.rotation.z = Math.PI / 2;
+      ear.position.set(side * 0.18, 0.14, 0);
+      headShapeGroup.add(ear);
+    });
+  };
+
+  const buildAccessory = () => {
+    while (accessoryGroup.children.length) accessoryGroup.remove(accessoryGroup.children[0]);
+    const acc = bot.accessory;
+    const topY = bot.headStyle === 'dome' ? 0.34 : 0.295;
+    if (acc === 'antenna') {
+      const stem = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.14, 10), matSecondary), 'head');
+      stem.position.set(0, topY + 0.05, 0);
+      accessoryGroup.add(stem);
+      const bulb = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 12), matAccent), 'head');
+      bulb.position.set(0, topY + 0.13, 0);
+      accessoryGroup.add(bulb);
+    } else if (acc === 'headphones') {
+      const band = tagMesh(new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.022, 10, 24, Math.PI), matSecondary), 'head');
+      band.position.set(0, 0.15, 0);
+      accessoryGroup.add(band);
+      [-1, 1].forEach(side => {
+        const cup = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 16), matAccent), 'head');
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(side * 0.205, 0.14, 0);
+        accessoryGroup.add(cup);
+      });
+    } else if (acc === 'tophat') {
+      const brim = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.022, 24), matSecondary), 'head');
+      brim.position.set(0, topY - 0.01, 0);
+      accessoryGroup.add(brim);
+      const crown = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.22, 24), matSecondary), 'head');
+      crown.position.set(0, topY + 0.10, 0);
+      accessoryGroup.add(crown);
+      const ribbon = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.118, 0.04, 24), matAccent), 'head');
+      ribbon.position.set(0, topY + 0.025, 0);
+      accessoryGroup.add(ribbon);
+    } else if (acc === 'cap') {
+      const dome = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.175, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), matAccent), 'head');
+      dome.position.set(0, topY - 0.08, 0);
+      accessoryGroup.add(dome);
+      const bill = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.16), matSecondary), 'head');
+      bill.position.set(0, topY - 0.07, 0.15);
+      bill.rotation.x = 0.08;
+      accessoryGroup.add(bill);
+    } else if (acc === 'crown') {
+      const base = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.07, 16), matAccent), 'head');
+      base.position.set(0, topY + 0.01, 0);
+      accessoryGroup.add(base);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const spike = tagMesh(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.09, 6), matAccent), 'head');
+        spike.position.set(Math.sin(a) * 0.105, topY + 0.08, Math.cos(a) * 0.105);
+        accessoryGroup.add(spike);
+      }
+    } else if (acc === 'catears') {
+      [-1, 1].forEach(side => {
+        const ear = tagMesh(new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.14, 4), matPrimary), 'head');
+        ear.position.set(side * 0.11, topY + 0.01, 0);
+        ear.rotation.z = -side * 0.25;
+        ear.rotation.y = Math.PI / 4;
+        accessoryGroup.add(ear);
+        const inner = tagMesh(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.08, 4), matAccent), 'head');
+        inner.position.set(side * 0.11, topY, 0.022);
+        inner.rotation.z = -side * 0.25;
+        inner.rotation.y = Math.PI / 4;
+        accessoryGroup.add(inner);
+      });
+    }
+  };
+
+  buildHeadGeometry();
+  buildAccessory();
+
+  // ARMS
+  const buildArm = (side) => {
+    const prefix = side < 0 ? 'l' : 'r';
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.275, 0.35, 0);
+    torso.add(shoulder);
+    joints[prefix + 'Shoulder'] = shoulder;
+
+    const upper = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.17, 8, 14), matPrimary), prefix + 'Shoulder');
+    upper.position.set(0, -0.135, 0);
+    shoulder.add(upper);
+
+    const elbowBall = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), matSecondary), prefix + 'Elbow');
+    elbowBall.position.set(0, -0.27, 0);
+    shoulder.add(elbowBall);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.27, 0);
+    shoulder.add(elbow);
+    joints[prefix + 'Elbow'] = elbow;
+
+    const forearm = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.16, 8, 14), matPrimary), prefix + 'Elbow');
+    forearm.position.set(0, -0.13, 0);
+    elbow.add(forearm);
+
+    const cuff = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.05, 0.04, 12), matSecondary), prefix + 'Elbow');
+    cuff.position.set(0, -0.23, 0);
+    elbow.add(cuff);
+
+    const hand = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.10, 0.065), matSecondary), prefix + 'Elbow');
+    hand.position.set(0, -0.295, 0);
+    elbow.add(hand);
+
+    const thumb = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.05, 0.035), matAccent), prefix + 'Elbow');
+    thumb.position.set(-side * 0.048, -0.28, 0.025);
+    elbow.add(thumb);
+  };
+  buildArm(-1); // Bot's Left (+X? Wait: bot faces +Z, so from camera looking at bot's front, bot's left is +X, bot's right is -X! Let's stay consistent with world/character facing +Z!)
+  // Wait! Facing +Z: right hand of the character is -X, left hand of the character is +X.
+  // Swap buildArm calls to match anatomical left/right when bot faces +Z:
+  torso.remove(joints.lShoulder);
+  torso.remove(joints.rShoulder);
+  delete joints.lShoulder; delete joints.lElbow;
+  delete joints.rShoulder; delete joints.rElbow;
+  const buildArmAnatomical = (isLeft) => {
+    const side = isLeft ? 1 : -1; // facing +Z => +X is character's LEFT
+    const prefix = isLeft ? 'l' : 'r';
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.275, 0.35, 0);
+    torso.add(shoulder);
+    joints[prefix + 'Shoulder'] = shoulder;
+
+    const upper = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.17, 8, 14), matPrimary), prefix + 'Shoulder');
+    upper.position.set(0, -0.135, 0);
+    shoulder.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.27, 0);
+    shoulder.add(elbow);
+    joints[prefix + 'Elbow'] = elbow;
+
+    const elbowBall = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), matSecondary), prefix + 'Elbow');
+    elbow.add(elbowBall);
+
+    const forearm = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.16, 8, 14), matPrimary), prefix + 'Elbow');
+    forearm.position.set(0, -0.13, 0);
+    elbow.add(forearm);
+
+    const cuff = tagMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.05, 0.04, 12), matSecondary), prefix + 'Elbow');
+    cuff.position.set(0, -0.23, 0);
+    elbow.add(cuff);
+
+    const hand = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.10, 0.065), matSecondary), prefix + 'Elbow');
+    hand.position.set(0, -0.295, 0);
+    elbow.add(hand);
+
+    const thumb = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.05, 0.035), matAccent), prefix + 'Elbow');
+    thumb.position.set(-side * 0.048, -0.28, 0.025);
+    elbow.add(thumb);
+  };
+  buildArmAnatomical(true);
+  buildArmAnatomical(false);
+
+  // LEGS (facing +Z => +X is character's LEFT)
+  const buildLeg = (isLeft) => {
+    const side = isLeft ? 1 : -1;
+    const prefix = isLeft ? 'l' : 'r';
+
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.115, -0.03, 0);
+    hips.add(hip);
+    joints[prefix + 'Hip'] = hip;
+
+    const hipBall = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), matSecondary), prefix + 'Hip');
+    hip.add(hipBall);
+
+    const thigh = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.24, 8, 14), matPrimary), prefix + 'Hip');
+    thigh.position.set(0, -0.19, 0);
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.38, 0);
+    hip.add(knee);
+    joints[prefix + 'Knee'] = knee;
+
+    const kneeBall = tagMesh(new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), matSecondary), prefix + 'Knee');
+    knee.add(kneeBall);
+
+    const shin = tagMesh(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.24, 8, 14), matPrimary), prefix + 'Knee');
+    shin.position.set(0, -0.19, 0);
+    knee.add(shin);
+
+    // Foot bottom lands exactly at knee.y - 0.47 => world y = 0.88 - 0.03 - 0.38 - 0.47 = 0.00!
+    const foot = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.09, 0.24), matSecondary), prefix + 'Knee');
+    foot.position.set(0, -0.425, 0.05);
+    knee.add(foot);
+
+    const toe = tagMesh(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.06), matAccent), prefix + 'Knee');
+    toe.position.set(0, -0.445, 0.16);
+    knee.add(toe);
+  };
+  buildLeg(true);
+  buildLeg(false);
+
+  return {
+    root, joints,
+    matPrimary, matSecondary, matAccent, matVisor,
+    visorCanvas, visorCtx, visorTex,
+    buildHeadGeometry, buildAccessory,
+  };
+}
+
+function applyBotTransforms(bot) {
+  bot.visual.root.position.fromArray(bot.position);
+  bot.visual.root.rotation.set(0, rad(bot.rotationY), 0);
+  bot.visual.root.scale.setScalar(bot.scale);
+  bot.visual.root.visible = bot.visible;
+  for (const def of JOINT_DEFS) {
+    const arr = bot.joints[def.key] || [0, 0, 0];
+    bot.visual.joints[def.key].rotation.set(rad(arr[0]), rad(arr[1]), rad(arr[2]), 'XYZ');
+  }
+}
+
+function applyBotAppearance(bot) {
+  const fp = getFinishProps(bot.finish);
+  bot.visual.matPrimary.color.set(bot.colors.primary);
+  bot.visual.matPrimary.roughness = fp.roughness;
+  bot.visual.matPrimary.metalness = fp.metalness;
+  bot.visual.matSecondary.color.set(bot.colors.secondary);
+  bot.visual.matAccent.color.set(bot.colors.accent);
+  bot.visual.matAccent.emissive.set(bot.colors.accent);
+  drawVisorFace(bot.visual.visorCtx, 256, 128, bot.expression, bot.colors.accent);
+  bot.visual.visorTex.needsUpdate = true;
+}
+
+function summonBot(config = {}, selectIt = true) {
+  const idx = state.botCounter++;
+  const palette = COLOR_SWATCHES[(idx - 1) % COLOR_SWATCHES.length];
+  const defaultNames = ['Nova', 'Atlas', 'Pixel', 'Kiro', 'Echo', 'Bolt', 'Miso', 'Ziggy', 'Vega', 'Orbi'];
+  const offsetX = ((idx - 1) % 5) * 1.15 - (idx > 1 ? 0.6 : 0);
+
+  const bot = {
+    id: config.id || uid('bot'),
+    name: config.name || `${defaultNames[(idx - 1) % defaultNames.length]}${idx > defaultNames.length ? ' ' + idx : ''}`,
+    visible: config.visible !== false,
+    position: config.position ? [...config.position] : [offsetX, 0, (Math.floor((idx - 1) / 5)) * -1.2],
+    rotationY: config.rotationY ?? 0,
+    scale: config.scale ?? 1,
+    colors: {
+      primary: config.colors?.primary || palette,
+      secondary: config.colors?.secondary || '#1e293b',
+      accent: config.colors?.accent || '#fef08a',
+    },
+    finish: config.finish || 'satin',
+    headStyle: config.headStyle || 'round',
+    expression: config.expression || 'happy',
+    accessory: config.accessory || 'antenna',
+    joints: structuredClone(config.joints || POSE_PRESETS.Idle),
+  };
+
+  bot.visual = buildBotVisual(bot);
+  applyBotTransforms(bot);
+  scene.add(bot.visual.root);
+  state.bots.push(bot);
+
+  if (selectIt) selectEntity('bot', bot.id);
+  renderOutliner();
+  return bot;
+}
+
+function groundBot(bot) {
+  bot.visual.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(bot.visual.root);
+  if (isFinite(box.min.y)) {
+    bot.position[1] -= box.min.y;
+    applyBotTransforms(bot);
+    refreshSelectionVisuals();
+  }
+}
+
+/* ============================================================================
+   Stationary Camera Rig Builder
+============================================================================ */
+
+function buildCameraRig(cam) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  group.userData = { kind: 'cam', id: cam.id };
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.45, metalness: 0.55 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.5, roughness: 0.3 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.08, metalness: 0.9 });
+  const tallyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.9 });
+
+  const tag = (m) => {
+    m.userData = { kind: 'cam', id: cam.id };
+    m.castShadow = true;
+    return m;
+  };
+
+  // Camera body facing -Z
+  const body = tag(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.20, 0.36), bodyMat));
+  group.add(body);
+
+  // Top handle
+  const handle = tag(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.24), bodyMat));
+  handle.position.set(0, 0.14, 0.02);
+  group.add(handle);
+
+  // Lens barrel facing -Z
+  const barrel = tag(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.18, 20), bodyMat));
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, -0.01, -0.25);
+  group.add(barrel);
+
+  // Accent ring
+  const ring = tag(new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 24), trimMat));
+  ring.position.set(0, -0.01, -0.32);
+  group.add(ring);
+
+  // Matte box hood
+  const hood = tag(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.09), bodyMat));
+  hood.position.set(0, -0.01, -0.36);
+  group.add(hood);
+
+  // Front glass
+  const glass = tag(new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.02, 20), lensMat));
+  glass.rotation.x = Math.PI / 2;
+  glass.position.set(0, -0.01, -0.35);
+  group.add(glass);
+
+  // Tally light
+  const tally = tag(new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), tallyMat));
+  tally.position.set(0.11, 0.11, -0.14);
+  group.add(tally);
+
+  // Frustum wireframe preview
+  const frustumMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+  const frustumGeo = new THREE.BufferGeometry();
+  const frustumLines = new THREE.LineSegments(frustumGeo, frustumMat);
+  frustumLines.userData = { isHelper: true };
+  group.add(frustumLines);
+
+  const updateFrustum = (fovDeg) => {
+    const d = 2.0;
+    const h = Math.tan(rad(fovDeg) * 0.5) * d;
+    const w = h * (16 / 9);
+    const pts = [
+      0,0,0, -w, h,-d,   0,0,0,  w, h,-d,
+      0,0,0,  w,-h,-d,   0,0,0, -w,-h,-d,
+      -w, h,-d,  w, h,-d,   w, h,-d,  w,-h,-d,
+       w,-h,-d, -w,-h,-d,  -w,-h,-d, -w, h,-d,
+    ];
+    frustumGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  };
+  updateFrustum(cam.fov);
+
+  return { group, updateFrustum, trimMat, tallyMat, frustumMat };
+}
+
+function syncCameraRig(cam) {
+  cam.rig.group.position.fromArray(cam.position);
+  cam.rig.group.rotation.set(cam.pitch, cam.yaw, cam.roll || 0, 'YXZ');
+  cam.rig.updateFrustum(cam.fov);
+  const isViewingThis = state.activeCameraId === cam.id;
+  const isSelected = state.selected?.kind === 'cam' && state.selected.id === cam.id;
+  cam.rig.group.visible = state.showCameraRigs && !isViewingThis;
+  const col = isSelected ? 0xf59e0b : 0x38bdf8;
+  cam.rig.trimMat.color.setHex(col);
+  cam.rig.trimMat.emissive.setHex(col);
+  cam.rig.frustumMat.color.setHex(col);
+  cam.rig.frustumMat.opacity = isSelected ? 0.85 : 0.38;
+}
+
+function createStationaryCamera(config = {}, switchToIt = false) {
+  const src = getActivePoseData();
+  const idx = state.camCounter++;
+  const cam = {
+    id: config.id || uid('cam'),
+    name: config.name || `Cam ${idx}`,
+    position: config.position ? [...config.position] : [...src.position],
+    yaw: config.yaw ?? src.yaw,
+    pitch: config.pitch ?? src.pitch,
+    roll: config.roll ?? src.roll ?? 0,
+    fov: config.fov ?? src.fov,
+  };
+  cam.rig = buildCameraRig(cam);
+  scene.add(cam.rig.group);
+  state.cameras.push(cam);
+  syncCameraRig(cam);
+
+  if (switchToIt) setActiveCamera(cam.id);
+  renderOutliner();
+  return cam;
+}
+
+function getActivePoseData() {
+  if (state.activeCameraId === 'cameraman') {
+    return state.cameraMan;
+  }
+  const c = state.cameras.find(x => x.id === state.activeCameraId);
+  return c || state.cameraMan;
+}
+
+function setActiveCamera(camId) {
+  state.activeCameraId = camId;
+  state.cameras.forEach(syncCameraRig);
+  applyViewCamera();
+  updateStatusHUD();
+  renderOutliner();
+  if (camId !== 'cameraman') {
+    selectEntity('cam', camId);
+  }
+}
+
+function applyViewCamera() {
+  const pose = getActivePoseData();
+  viewCamera.position.fromArray(pose.position);
+  viewCamera.rotation.set(pose.pitch, pose.yaw, pose.roll || 0, 'YXZ');
+  if (Math.abs(viewCamera.fov - pose.fov) > 0.01) {
+    viewCamera.fov = pose.fov;
+    viewCamera.updateProjectionMatrix();
+  }
+}
+
+/* ============================================================================
+   Stage Props Builder
+============================================================================ */
+
+function buildPropMesh(type, color, id) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.08 });
+  const tag = (m) => {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData = { kind: 'prop', id };
+    return m;
+  };
+
+  if (type === 'cube') {
+    const m = tag(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat));
+    m.position.y = 0.5;
+    group.add(m);
+  } else if (type === 'pillar') {
+    const m = tag(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 3.2, 20), mat));
+    m.position.y = 1.6;
+    group.add(m);
+  } else if (type === 'wall') {
+    const m = tag(new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.6, 0.24), mat));
+    m.position.y = 1.3;
+    group.add(m);
+  } else if (type === 'table') {
+    const top = tag(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.9), mat));
+    top.position.y = 0.74;
+    group.add(top);
+    [[-0.7, -0.35], [0.7, -0.35], [-0.7, 0.35], [0.7, 0.35]].forEach(([x, z]) => {
+      const leg = tag(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), mat));
+      leg.position.set(x, 0.36, z);
+      group.add(leg);
+    });
+  } else if (type === 'chair') {
+    const seat = tag(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), mat));
+    seat.position.y = 0.46;
+    group.add(seat);
+    const back = tag(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.52, 0.06), mat));
+    back.position.set(0, 0.75, -0.22);
+    group.add(back);
+    [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]].forEach(([x, z]) => {
+      const leg = tag(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.45, 0.05), mat));
+      leg.position.set(x, 0.225, z);
+      group.add(leg);
+    });
+  } else if (type === 'stairs') {
+    for (let i = 0; i < 6; i++) {
+      const stepH = (i + 1) * 0.22;
+      const s = tag(new THREE.Mesh(new THREE.BoxGeometry(1.4, stepH, 0.34), mat));
+      s.position.set(0, stepH / 2, -i * 0.34);
+      group.add(s);
+    }
+  }
+  group.userData = { kind: 'prop', id };
+  return { group, mat };
+}
+
+function addProp(type, config = {}, selectIt = true) {
+  const idx = state.propCounter++;
+  const id = config.id || uid('prop');
+  const label = config.name || `${type[0].toUpperCase() + type.slice(1)} ${idx}`;
+  const color = config.color || '#64748b';
+  const built = buildPropMesh(type, color, id);
+
+  const prop = {
+    id,
+    name: label,
+    type,
+    color,
+    position: config.position ? [...config.position] : [0, 0, -2.5],
+    rotation: config.rotation ? [...config.rotation] : [0, 0, 0],
+    scale: config.scale ? [...config.scale] : [1, 1, 1],
+    mesh: built.group,
+    mat: built.mat,
+  };
+  applyPropTransform(prop);
+  scene.add(prop.mesh);
+  state.props.push(prop);
+  if (selectIt) selectEntity('prop', prop.id);
+  renderOutliner();
+  return prop;
+}
+
+function applyPropTransform(prop) {
+  prop.mesh.position.fromArray(prop.position);
+  prop.mesh.rotation.set(rad(prop.rotation[0]), rad(prop.rotation[1]), rad(prop.rotation[2]));
+  prop.mesh.scale.fromArray(prop.scale);
+  prop.mat.color.set(prop.color);
+}
+
+/* ============================================================================
+   Environment / Lighting Moods
+============================================================================ */
+
+function applyMood(moodKey) {
+  const m = LIGHTING_MOODS[moodKey] || LIGHTING_MOODS.studio;
+  state.mood = moodKey;
+  scene.background.setHex(m.bg);
+  scene.fog.color.setHex(m.fog);
+  scene.fog.near = m.fogNear;
+  scene.fog.far = m.fogFar;
+  floorMat.color.setHex(m.floor);
+
+  hemiLight.color.setHex(m.hemiSky);
+  hemiLight.groundColor.setHex(m.hemiGround);
+  hemiLight.intensity = m.hemiInt;
+  keyLight.color.setHex(m.keyColor);
+  keyLight.intensity = m.keyInt;
+  keyLight.position.set(...m.keyPos);
+  fillLight.color.setHex(m.fillColor);
+  fillLight.intensity = m.fillInt;
+  fillLight.position.set(...m.fillPos);
+  rimLight.color.setHex(m.rimColor);
+  rimLight.intensity = m.rimInt;
+  rimLight.position.set(...m.rimPos);
+
+  scene.remove(gridHelper);
+  gridHelper.geometry.dispose();
+  gridHelper.material.dispose();
+  gridHelper = new THREE.GridHelper(60, 60, m.grid1, m.grid2);
+  gridHelper.position.y = 0.004;
+  gridHelper.material.transparent = true;
+  gridHelper.material.opacity = moodKey === 'daylight' ? 0.55 : 0.72;
+  gridHelper.visible = state.showGrid;
+  scene.add(gridHelper);
+
+  document.querySelectorAll('.mood-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mood === moodKey);
+  });
+}
+
+/* ============================================================================
+   Selection & Transform Gizmo Sync
+============================================================================ */
+
+function selectEntity(kind, id) {
+  state.selected = kind && id ? { kind, id } : null;
+  state.cameras.forEach(syncCameraRig);
+  refreshSelectionVisuals();
+  renderOutliner();
+  renderInspector();
+}
+
+function refreshSelectionVisuals() {
+  selectionRing.visible = false;
+  transformControls.detach();
+
+  if (!state.selected || state.isPointerLocked) return;
+
+  if (state.selected.kind === 'bot') {
+    const bot = state.bots.find(b => b.id === state.selected.id);
+    if (!bot) return;
+    selectionRing.visible = bot.visible;
+    selectionRing.position.set(bot.position[0], 0.014, bot.position[2]);
+    const r = Math.max(0.45, bot.scale);
+    selectionRing.scale.set(r, r, 1);
+
+    if (state.gizmoMode === 'translate') {
+      transformControls.setMode('translate');
+      transformControls.setSpace('world');
+      transformControls.attach(bot.visual.root);
+    } else if (state.gizmoMode === 'rotate') {
+      transformControls.setMode('rotate');
+      transformControls.setSpace('local');
+      transformControls.attach(bot.visual.root);
+    } else if (state.gizmoMode === 'joint') {
+      transformControls.setMode('rotate');
+      transformControls.setSpace('local');
+      const j = bot.visual.joints[state.selectedJoint];
+      if (j) transformControls.attach(j);
+    }
+  } else if (state.selected.kind === 'cam') {
+    const cam = state.cameras.find(c => c.id === state.selected.id);
+    if (!cam) return;
+    if (state.activeCameraId !== cam.id && state.gizmoMode !== 'none') {
+      transformControls.setMode(state.gizmoMode === 'rotate' ? 'rotate' : 'translate');
+      transformControls.setSpace('world');
+      transformControls.attach(cam.rig.group);
+    }
+  } else if (state.selected.kind === 'prop') {
+    const prop = state.props.find(p => p.id === state.selected.id);
+    if (!prop) return;
+    if (state.gizmoMode !== 'none') {
+      transformControls.setMode(state.gizmoMode === 'rotate' ? 'rotate' : 'translate');
+      transformControls.setSpace(state.gizmoMode === 'rotate' ? 'local' : 'world');
+      transformControls.attach(prop.mesh);
+    }
+  }
+}
+
+transformControls.addEventListener('objectChange', () => {
+  if (!state.selected) return;
+  if (state.selected.kind === 'bot') {
+    const bot = state.bots.find(b => b.id === state.selected.id);
+    if (!bot) return;
+    if (state.gizmoMode === 'translate') {
+      bot.position = [
+        round2(bot.visual.root.position.x),
+        round2(bot.visual.root.position.y),
+        round2(bot.visual.root.position.z),
+      ];
+      selectionRing.position.set(bot.position[0], 0.014, bot.position[2]);
+    } else if (state.gizmoMode === 'rotate') {
+      bot.rotationY = Math.round(deg(bot.visual.root.rotation.y));
+    } else if (state.gizmoMode === 'joint') {
+      const jObj = bot.visual.joints[state.selectedJoint];
+      if (jObj) {
+        bot.joints[state.selectedJoint] = [
+          Math.round(deg(jObj.rotation.x)),
+          Math.round(deg(jObj.rotation.y)),
+          Math.round(deg(jObj.rotation.z)),
+        ];
+        syncInspectorLiveValues();
+      }
+    }
+    syncInspectorLiveValues();
+  } else if (state.selected.kind === 'cam') {
+    const cam = state.cameras.find(c => c.id === state.selected.id);
+    if (!cam) return;
+    cam.position = [
+      round2(cam.rig.group.position.x),
+      round2(cam.rig.group.position.y),
+      round2(cam.rig.group.position.z),
+    ];
+    cam.yaw = cam.rig.group.rotation.y;
+    cam.pitch = cam.rig.group.rotation.x;
+    cam.roll = cam.rig.group.rotation.z;
+    syncInspectorLiveValues();
+  } else if (state.selected.kind === 'prop') {
+    const prop = state.props.find(p => p.id === state.selected.id);
+    if (!prop) return;
+    prop.position = [
+      round2(prop.mesh.position.x),
+      round2(prop.mesh.position.y),
+      round2(prop.mesh.position.z),
+    ];
+    prop.rotation = [
+      Math.round(deg(prop.mesh.rotation.x)),
+      Math.round(deg(prop.mesh.rotation.y)),
+      Math.round(deg(prop.mesh.rotation.z)),
+    ];
+    syncInspectorLiveValues();
+  }
+});
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/* ============================================================================
+   First-Person Creative-Mode Controls (Pointer Lock + Fallback Drag!)
+============================================================================ */
+
+const keys = new Set();
+const crosshair = document.getElementById('crosshair');
+
+function enterFPSMode() {
+  if (document.pointerLockElement !== canvas) {
+    try {
+      const p = canvas.requestPointerLock?.();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          toast('Pointer lock blocked in this view — hold Right Mouse to look & use WASD to fly!', 'cyan');
+        });
+      }
+    } catch {
+      toast('Hold Right Mouse Button to look & use WASD to fly!', 'cyan');
+    }
+  }
+}
+
+document.addEventListener('pointerlockchange', () => {
+  state.isPointerLocked = document.pointerLockElement === canvas;
+  canvas.classList.toggle('fps-locked', state.isPointerLocked);
+  crosshair.classList.toggle('show', state.isPointerLocked);
+  refreshSelectionVisuals();
+  updateStatusHUD();
+});
+
+document.addEventListener('pointerlockerror', () => {
+  toast('Pointer lock unavailable — drag with Right Mouse + WASD to move!', 'cyan');
+});
+
+document.addEventListener('mousemove', (e) => {
+  const sensitivity = 0.0022;
+  if (state.isPointerLocked) {
+    rotateActiveCamera(-e.movementX * sensitivity, -e.movementY * sensitivity);
+  } else if (state.isRightDragging) {
+    rotateActiveCamera(-e.movementX * sensitivity * 1.15, -e.movementY * sensitivity * 1.15);
+  }
+});
+
+function rotateActiveCamera(deltaYaw, deltaPitch) {
+  const pose = getActivePoseData();
+  pose.yaw += deltaYaw;
+  pose.pitch = THREE.MathUtils.clamp(pose.pitch + deltaPitch, rad(-89), rad(89));
+  applyViewCamera();
+  if (state.activeCameraId !== 'cameraman') {
+    const cam = state.cameras.find(c => c.id === state.activeCameraId);
+    if (cam) syncCameraRig(cam);
+    syncInspectorLiveValues();
+  }
+}
+
+// Mouse wheel adjusts Minecraft creative fly speed!
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.15 : 0.87;
+  state.cameraMan.speed = THREE.MathUtils.clamp(Math.round(state.cameraMan.speed * factor * 10) / 10, 1.0, 28.0);
+  document.getElementById('speed-readout').textContent = state.cameraMan.speed.toFixed(1);
+}, { passive: false });
+
+// Prevent context menu on canvas so right-drag looks cleanly
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+let pointerDownPos = { x: 0, y: 0 };
+canvas.addEventListener('mousedown', (e) => {
+  if (state.isPointerLocked) return;
+  if (e.button === 2 || e.button === 1) {
+    state.isRightDragging = true;
+    return;
+  }
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 2 || e.button === 1) {
+    state.isRightDragging = false;
+  }
+});
+
+// Raycast click to pick bot, limb, camera rig, or prop when unlocked
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+canvas.addEventListener('click', (e) => {
+  if (state.isPointerLocked || transformControls.dragging) return;
+  const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+  if (dist > 5) return;
+
+  pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, viewCamera);
+
+  const pickables = [];
+  state.bots.forEach(b => { if (b.visible) pickables.push(b.visual.root); });
+  if (state.showCameraRigs) {
+    state.cameras.forEach(c => {
+      if (c.rig.group.visible) pickables.push(c.rig.group);
+    });
+  }
+  state.props.forEach(p => pickables.push(p.mesh));
+
+  const hits = raycaster.intersectObjects(pickables, true);
+  const validHit = hits.find(h => !h.object.userData?.isHelper && h.object.userData?.kind);
+  if (validHit) {
+    const { kind, id, jointKey } = validHit.object.userData;
+    if (kind === 'bot' && jointKey) {
+      state.selectedJoint = jointKey;
+    }
+    selectEntity(kind, id);
+  } else {
+    selectEntity(null, null);
+  }
+});
+
+canvas.addEventListener('dblclick', () => {
+  if (!state.isPointerLocked) enterFPSMode();
+});
+
+// Keyboard handling
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+window.addEventListener('keydown', (e) => {
+  const typing = isTypingTarget(e.target);
+
+  // Drop stationary camera hotkey: Ctrl+G OR Ctrl+Enter (works EVEN while in FPS pointer lock!)
+  if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyG' || e.code === 'Enter')) {
+    e.preventDefault();
+    e.stopPropagation();
+    dropStationaryCameraFromPOV();
+    return;
+  }
+
+  // Escape closes modals or releases pointer lock
+  if (e.code === 'Escape') {
+    const lb = document.getElementById('lightbox');
+    const gm = document.getElementById('gallery-modal');
+    if (lb.classList.contains('open')) lb.classList.remove('open');
+    else if (gm.classList.contains('open')) gm.classList.remove('open');
+    return;
+  }
+
+  if (typing) return;
+
+  // Prevent Space scrolling page
+  if (e.code === 'Space') e.preventDefault();
+
+  keys.add(e.code);
+
+  // Screenshot hotkey
+  if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    captureScreenshot();
+    return;
+  }
+
+  // Toggle HUD
+  if (e.code === 'KeyH' && !e.ctrlKey && !e.metaKey) {
+    toggleHUD();
+    return;
+  }
+
+  // Quick gizmo mode switching (T = Move, R = Rotate, J = Joint Rotate)
+  if (e.code === 'KeyT' && !e.ctrlKey) { setGizmoMode('translate'); return; }
+  if (e.code === 'KeyR' && !e.ctrlKey) { setGizmoMode('rotate'); return; }
+  if (e.code === 'KeyJ' && !e.ctrlKey) { setGizmoMode('joint'); return; }
+
+  // Camera switching with number keys 1..9
+  if (e.code.startsWith('Digit') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const num = parseInt(e.code.replace('Digit', ''), 10);
+    if (num === 1) {
+      setActiveCamera('cameraman');
+      toast('Switched to Camera Man (Main FPS)', 'cyan');
+    } else if (num >= 2 && num - 2 < state.cameras.length) {
+      const targetCam = state.cameras[num - 2];
+      setActiveCamera(targetCam.id);
+      toast(`Switched to ${targetCam.name}`, 'cyan');
+    }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+});
+
+window.addEventListener('blur', () => {
+  keys.clear();
+  state.isRightDragging = false;
+});
+
+// Movement update inside animation loop (Minecraft Creative Mode!)
+const forwardVec = new THREE.Vector3();
+const rightVec = new THREE.Vector3();
+const moveVec = new THREE.Vector3();
+
+function updateCameraMovement(dt) {
+  if (isTypingTarget(document.activeElement)) return;
+
+  const forward = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const strafe  = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  const up      = (keys.has('Space') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1 : 0);
+
+  if (forward === 0 && strafe === 0 && up === 0) return;
+
+  const pose = getActivePoseData();
+  const boost = keys.has('AltLeft') || keys.has('AltRight') ? 2.4 : 1.0;
+  const speed = state.cameraMan.speed * boost;
+
+  // Horizontal basis from yaw (exact Minecraft creative feel!)
+  const sinY = Math.sin(pose.yaw);
+  const cosY = Math.cos(pose.yaw);
+  forwardVec.set(-sinY, 0, -cosY);
+  rightVec.set(cosY, 0, -sinY);
+
+  moveVec.set(0, 0, 0);
+  moveVec.addScaledVector(forwardVec, forward);
+  moveVec.addScaledVector(rightVec, strafe);
+  if (moveVec.lengthSq() > 0) moveVec.normalize();
+  moveVec.y = up;
+
+  pose.position[0] = round3(pose.position[0] + moveVec.x * speed * dt);
+  pose.position[1] = round3(Math.max(0.12, pose.position[1] + moveVec.y * speed * dt));
+  pose.position[2] = round3(pose.position[2] + moveVec.z * speed * dt);
+
+  applyViewCamera();
+  if (state.activeCameraId !== 'cameraman') {
+    const cam = state.cameras.find(c => c.id === state.activeCameraId);
+    if (cam) syncCameraRig(cam);
+    syncInspectorLiveValues();
+  }
+}
+
+const round3 = (n) => Math.round(n * 1000) / 1000;
+
+function dropStationaryCameraFromPOV() {
+  const newCam = createStationaryCamera({}, false);
+  // Subtle sound/toast feedback
+  toast(`Saved POV as "${newCam.name}" — keep walking to find more angles!`, 'cyan');
+  // Briefly highlight camera list item
+  state.cameras.forEach(syncCameraRig);
+  renderOutliner();
+}
+
+function setGizmoMode(mode) {
+  state.gizmoMode = mode;
+  refreshSelectionVisuals();
+  renderInspector();
+}
+
+/* ============================================================================
+   Screenshot Capture & Gallery
+============================================================================ */
+
+function triggerDownload(dataUrl, filename) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function captureScreenshot(targetCamId = null) {
+  const camObj = targetCamId && targetCamId !== 'cameraman'
+    ? state.cameras.find(c => c.id === targetCamId)
+    : (state.activeCameraId !== 'cameraman' ? state.cameras.find(c => c.id === state.activeCameraId) : null);
+
+  const camName = camObj ? camObj.name : 'Camera Man';
+
+  // Backup state
+  const prevPos = viewCamera.position.clone();
+  const prevRot = viewCamera.rotation.clone();
+  const prevFov = viewCamera.fov;
+  const prevRingVis = selectionRing.visible;
+  const prevTcVis = tcHelper.visible;
+  const prevGridVis = gridHelper.visible;
+  const prevRigVis = state.cameras.map(c => c.rig.group.visible);
+
+  // Hide all helpers/gizmos/rigs for crystal-clean frame minus HUD
+  selectionRing.visible = false;
+  tcHelper.visible = false;
+  if (!state.keepGridInShot) gridHelper.visible = false;
+  state.cameras.forEach(c => { c.rig.group.visible = false; });
+
+  if (camObj) {
+    viewCamera.position.fromArray(camObj.position);
+    viewCamera.rotation.set(camObj.pitch, camObj.yaw, camObj.roll || 0, 'YXZ');
+    viewCamera.fov = camObj.fov;
+    viewCamera.updateProjectionMatrix();
+  }
+
+  renderer.render(scene, viewCamera);
+  const dataUrl = renderer.domElement.toDataURL('image/png');
+  const width = renderer.domElement.width;
+  const height = renderer.domElement.height;
+
+  // Restore everything immediately
+  viewCamera.position.copy(prevPos);
+  viewCamera.rotation.copy(prevRot);
+  viewCamera.fov = prevFov;
+  viewCamera.updateProjectionMatrix();
+  selectionRing.visible = prevRingVis;
+  tcHelper.visible = prevTcVis;
+  gridHelper.visible = prevGridVis;
+  state.cameras.forEach((c, i) => { c.rig.group.visible = prevRigVis[i]; });
+  renderer.render(scene, viewCamera);
+
+  // Save to gallery
+  const shot = {
+    id: uid('shot'),
+    dataUrl,
+    cameraName: camName,
+    timestamp: new Date().toLocaleTimeString(),
+    fileSafeTime: new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19),
+    width,
+    height,
+  };
+  state.screenshots.unshift(shot);
+  updateShotCount();
+
+  // Shutter flash visual
+  const flash = document.getElementById('flash');
+  flash.classList.add('active');
+  requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('active')));
+
+  if (state.autoDownload) {
+    const safeName = camName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    triggerDownload(dataUrl, `previs-${safeName}-${shot.fileSafeTime}.png`);
+    toast(`Screenshot saved & downloaded (${camName})`, 'green');
+  } else {
+    toast(`Captured "${camName}" → opened in Takes (${state.screenshots.length})`, 'green');
+  }
+
+  if (document.getElementById('gallery-modal').classList.contains('open')) {
+    renderGallery();
+  }
+}
+
+function updateShotCount() {
+  document.getElementById('shot-count').textContent = state.screenshots.length;
+  document.getElementById('gallery-count').textContent = state.screenshots.length;
+}
+
+function renderGallery() {
+  const grid = document.getElementById('gallery-grid');
+  const empty = document.getElementById('gallery-empty');
+  updateShotCount();
+  grid.innerHTML = '';
+  empty.style.display = state.screenshots.length ? 'none' : 'block';
+
+  for (const shot of state.screenshots) {
+    const card = document.createElement('div');
+    card.className = 'shot-card';
+    card.innerHTML = `
+      <img class="shot-thumb" src="${shot.dataUrl}" alt="${escapeHtml(shot.cameraName)}" />
+      <div class="shot-meta">
+        <div>
+          <div class="shot-name">${escapeHtml(shot.cameraName)}</div>
+          <div class="shot-sub">${shot.width}×${shot.height} · ${shot.timestamp}</div>
+        </div>
+        <div class="row">
+          <button class="btn-cyan btn-sm grow" data-act="dl">Download PNG</button>
+          <button class="btn-danger btn-sm" data-act="del" title="Delete">✕</button>
+        </div>
+      </div>
+    `;
+    card.querySelector('.shot-thumb').addEventListener('click', () => {
+      document.getElementById('lightbox-img').src = shot.dataUrl;
+      document.getElementById('lightbox').classList.add('open');
+    });
+    card.querySelector('[data-act="dl"]').addEventListener('click', () => {
+      const safeName = shot.cameraName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      triggerDownload(shot.dataUrl, `previs-${safeName}-${shot.fileSafeTime}.png`);
+    });
+    card.querySelector('[data-act="del"]').addEventListener('click', () => {
+      state.screenshots = state.screenshots.filter(s => s.id !== shot.id);
+      renderGallery();
+    });
+    grid.appendChild(card);
+  }
+}
+
+/* ============================================================================
+   Project Save / Load (.json)
+============================================================================ */
+
+function serializeProject() {
+  return {
+    version: 1,
+    app: 'PrevisBot',
+    savedAt: new Date().toISOString(),
+    scene: {
+      mood: state.mood,
+      showGrid: state.showGrid,
+      keepGridInShot: state.keepGridInShot,
+      showCameraRigs: state.showCameraRigs,
+      frameGuide: state.frameGuide,
+      showThirds: state.showThirds,
+    },
+    cameraMan: {
+      position: [...state.cameraMan.position],
+      yaw: state.cameraMan.yaw,
+      pitch: state.cameraMan.pitch,
+      fov: state.cameraMan.fov,
+      speed: state.cameraMan.speed,
+    },
+    activeCameraId: state.activeCameraId,
+    cameras: state.cameras.map(c => ({
+      id: c.id,
+      name: c.name,
+      position: [...c.position],
+      yaw: c.yaw,
+      pitch: c.pitch,
+      roll: c.roll || 0,
+      fov: c.fov,
+    })),
+    bots: state.bots.map(b => ({
+      id: b.id,
+      name: b.name,
+      visible: b.visible,
+      position: [...b.position],
+      rotationY: b.rotationY,
+      scale: b.scale,
+      colors: { ...b.colors },
+      finish: b.finish,
+      headStyle: b.headStyle,
+      expression: b.expression,
+      accessory: b.accessory,
+      joints: structuredClone(b.joints),
+    })),
+    props: state.props.map(p => ({
+      id: p.id,
+      name: p.name,
+      type: p.type,
+      color: p.color,
+      position: [...p.position],
+      rotation: [...p.rotation],
+      scale: [...p.scale],
+    })),
+  };
+}
+
+function saveProjectFile() {
+  const json = JSON.stringify(serializeProject(), null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  triggerDownload(url, `previs-project-${stamp}.json`);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Project exported as JSON!', 'green');
+}
+
+function clearSceneEntities() {
+  transformControls.detach();
+  state.bots.forEach(b => scene.remove(b.visual.root));
+  state.cameras.forEach(c => scene.remove(c.rig.group));
+  state.props.forEach(p => scene.remove(p.mesh));
+  state.bots = [];
+  state.cameras = [];
+  state.props = [];
+  state.selected = null;
+}
+
+function loadProjectData(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.bots)) {
+    throw new Error('Invalid Previs Bot project file');
+  }
+  clearSceneEntities();
+
+  state.botCounter = 1;
+  state.camCounter = 1;
+  state.propCounter = 1;
+
+  if (data.scene) {
+    state.showGrid = data.scene.showGrid ?? true;
+    state.keepGridInShot = data.scene.keepGridInShot ?? true;
+    state.showCameraRigs = data.scene.showCameraRigs ?? true;
+    state.frameGuide = data.scene.frameGuide || 'none';
+    state.showThirds = !!data.scene.showThirds;
+    applyMood(data.scene.mood || 'studio');
+    document.getElementById('chk-grid').checked = state.showGrid;
+    document.getElementById('chk-grid-in-shot').checked = state.keepGridInShot;
+    document.getElementById('chk-show-rigs').checked = state.showCameraRigs;
+    document.getElementById('sel-frame-guide').value = state.frameGuide;
+    document.getElementById('chk-thirds').checked = state.showThirds;
+    updateFrameGuide();
+  }
+
+  if (data.cameraMan) {
+    Object.assign(state.cameraMan, {
+      position: data.cameraMan.position || [0, 1.72, 5.4],
+      yaw: data.cameraMan.yaw ?? 0,
+      pitch: data.cameraMan.pitch ?? -0.07,
+      fov: data.cameraMan.fov ?? 50,
+      speed: data.cameraMan.speed ?? 6.0,
+    });
+    document.getElementById('speed-readout').textContent = state.cameraMan.speed.toFixed(1);
+  }
+
+  (data.props || []).forEach(p => addProp(p.type || 'cube', p, false));
+  (data.bots || []).forEach(b => summonBot(b, false));
+  (data.cameras || []).forEach(c => createStationaryCamera(c, false));
+
+  state.botCounter = state.bots.length + 1;
+  state.camCounter = state.cameras.length + 1;
+  state.propCounter = state.props.length + 1;
+
+  const targetActive = data.activeCameraId && (data.activeCameraId === 'cameraman' || state.cameras.some(c => c.id === data.activeCameraId))
+    ? data.activeCameraId
+    : 'cameraman';
+  setActiveCamera(targetActive);
+
+  if (state.bots.length) selectEntity('bot', state.bots[0].id);
+  else { renderOutliner(); renderInspector(); }
+}
+
+/* ============================================================================
+   UI Rendering: Outliner (Bots, Cameras, Props)
+============================================================================ */
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function renderOutliner() {
+  // Bots list
+  const botList = document.getElementById('bot-list');
+  botList.innerHTML = '';
+  if (!state.bots.length) {
+    botList.innerHTML = '<div class="empty-state">No bots yet. Click <strong>+ Summon Bot Buddy</strong>.</div>';
+  }
+  for (const bot of state.bots) {
+    const isSel = state.selected?.kind === 'bot' && state.selected.id === bot.id;
+    const item = document.createElement('div');
+    item.className = `list-item ${isSel ? 'selected' : ''}`;
+    item.innerHTML = `
+      <span class="color-dot" style="background:${bot.colors.primary}"></span>
+      <div class="item-info">
+        <div class="item-name">${escapeHtml(bot.name)}</div>
+        <div class="item-sub">${bot.headStyle} · ${bot.expression}</div>
+      </div>
+      <div class="item-actions">
+        <button class="btn-icon btn-sm" data-act="vis" title="Toggle visibility">${bot.visible ? '◉' : '○'}</button>
+        <button class="btn-icon btn-sm" data-act="dup" title="Duplicate">⧉</button>
+        <button class="btn-icon btn-sm" data-act="del" title="Delete">✕</button>
+      </div>
+    `;
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      selectEntity('bot', bot.id);
+    });
+    item.querySelector('[data-act="vis"]').addEventListener('click', () => {
+      bot.visible = !bot.visible;
+      applyBotTransforms(bot);
+      refreshSelectionVisuals();
+      renderOutliner();
+    });
+    item.querySelector('[data-act="dup"]').addEventListener('click', () => {
+      const clone = summonBot({
+        ...bot,
+        id: undefined,
+        name: `${bot.name} Copy`,
+        position: [bot.position[0] + 0.9, bot.position[1], bot.position[2]],
+        colors: { ...bot.colors },
+        joints: structuredClone(bot.joints),
+      }, true);
+      toast(`Duplicated "${clone.name}"`);
+    });
+    item.querySelector('[data-act="del"]').addEventListener('click', () => {
+      scene.remove(bot.visual.root);
+      state.bots = state.bots.filter(b => b.id !== bot.id);
+      if (state.selected?.id === bot.id) selectEntity(null, null);
+      else renderOutliner();
+      toast(`Removed "${bot.name}"`);
+    });
+    botList.appendChild(item);
+  }
+
+  // Cameras list
+  const camList = document.getElementById('cam-list');
+  camList.innerHTML = '';
+
+  const cmItem = document.createElement('div');
+  cmItem.className = `list-item ${state.activeCameraId === 'cameraman' ? 'live-cam' : ''}`;
+  cmItem.innerHTML = `
+    <span class="badge ${state.activeCameraId === 'cameraman' ? 'accent' : ''}">1</span>
+    <div class="item-info">
+      <div class="item-name">Camera Man (FPS)</div>
+      <div class="item-sub">FOV ${Math.round(state.cameraMan.fov)}° · Free Flight</div>
+    </div>
+    <button class="btn-sm ${state.activeCameraId === 'cameraman' ? 'btn-cyan' : 'btn-outline'}" data-act="go">
+      ${state.activeCameraId === 'cameraman' ? 'LIVE' : 'POV'}
+    </button>
+  `;
+  cmItem.addEventListener('click', () => setActiveCamera('cameraman'));
+  camList.appendChild(cmItem);
+
+  state.cameras.forEach((cam, idx) => {
+    const isLive = state.activeCameraId === cam.id;
+    const isSel = state.selected?.kind === 'cam' && state.selected.id === cam.id;
+    const item = document.createElement('div');
+    item.className = `list-item ${isLive ? 'live-cam' : (isSel ? 'selected' : '')}`;
+    const keyNum = idx + 2 <= 9 ? idx + 2 : '·';
+    item.innerHTML = `
+      <span class="badge ${isLive ? 'accent' : ''}">${keyNum}</span>
+      <div class="item-info">
+        <div class="item-name">${escapeHtml(cam.name)}</div>
+        <div class="item-sub">FOV ${Math.round(cam.fov)}° · ${cam.position.map(v => v.toFixed(1)).join(', ')}</div>
+      </div>
+      <div class="item-actions">
+        <button class="btn-icon btn-sm" data-act="snap" title="Take screenshot from this camera">◎</button>
+        <button class="btn-icon btn-sm" data-act="del" title="Delete camera">✕</button>
+      </div>
+    `;
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      setActiveCamera(cam.id);
+    });
+    item.querySelector('[data-act="snap"]').addEventListener('click', () => captureScreenshot(cam.id));
+    item.querySelector('[data-act="del"]').addEventListener('click', () => {
+      scene.remove(cam.rig.group);
+      state.cameras = state.cameras.filter(c => c.id !== cam.id);
+      if (state.activeCameraId === cam.id) setActiveCamera('cameraman');
+      if (state.selected?.id === cam.id) selectEntity(null, null);
+      else renderOutliner();
+      toast(`Deleted "${cam.name}"`);
+    });
+    camList.appendChild(item);
+  });
+
+  // Props list
+  const propList = document.getElementById('prop-list');
+  propList.innerHTML = '';
+  for (const prop of state.props) {
+    const isSel = state.selected?.kind === 'prop' && state.selected.id === prop.id;
+    const item = document.createElement('div');
+    item.className = `list-item ${isSel ? 'selected' : ''}`;
+    item.innerHTML = `
+      <span class="color-dot" style="background:${prop.color}"></span>
+      <div class="item-info"><div class="item-name">${escapeHtml(prop.name)}</div></div>
+      <button class="btn-icon btn-sm" data-act="del">✕</button>
+    `;
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      selectEntity('prop', prop.id);
+    });
+    item.querySelector('[data-act="del"]').addEventListener('click', () => {
+      scene.remove(prop.mesh);
+      state.props = state.props.filter(p => p.id !== prop.id);
+      if (state.selected?.id === prop.id) selectEntity(null, null);
+      else renderOutliner();
+    });
+    propList.appendChild(item);
+  }
+}
+
+/* ============================================================================
+   UI Rendering: Inspector (Bot / Camera / Prop)
+============================================================================ */
+
+function renderInspector() {
+  const titleEl = document.getElementById('inspector-title');
+  const body = document.getElementById('inspector-body');
+  body.innerHTML = '';
+
+  if (!state.selected) {
+    titleEl.textContent = 'Inspector';
+    body.innerHTML = `
+      <div class="empty-state">
+        Click any <strong>Bot Buddy</strong>, <strong>Camera Rig</strong>, or <strong>Stage Prop</strong> in the scene or outliner to customize it.<br/><br/>
+        <strong>Quick Controls:</strong><br/>
+        <kbd>Click</kbd> Walk FPS button or double-click canvas<br/>
+        <kbd>WASD</kbd> Move horizontally (Minecraft style)<br/>
+        <kbd>Space</kbd> / <kbd>Shift</kbd> Fly Up / Down<br/>
+        <kbd>Ctrl+G</kbd> Drop Stationary Camera<br/>
+        <kbd>F</kbd> Snap Screenshot (no HUD)<br/>
+        <kbd>Esc</kbd> Unlock Mouse for UI
+      </div>
+    `;
+    return;
+  }
+
+  if (state.selected.kind === 'bot') {
+    const bot = state.bots.find(b => b.id === state.selected.id);
+    if (!bot) return;
+    titleEl.textContent = `Bot · ${bot.name}`;
+    renderBotInspector(bot, body);
+  } else if (state.selected.kind === 'cam') {
+    const cam = state.cameras.find(c => c.id === state.selected.id);
+    if (!cam) return;
+    titleEl.textContent = `Camera · ${cam.name}`;
+    renderCamInspector(cam, body);
+  } else if (state.selected.kind === 'prop') {
+    const prop = state.props.find(p => p.id === state.selected.id);
+    if (!prop) return;
+    titleEl.textContent = `Prop · ${prop.name}`;
+    renderPropInspector(prop, body);
+  }
+}
+
+function renderBotInspector(bot, body) {
+  // Identity & Transform Gizmo mode
+  const secId = document.createElement('div');
+  secId.className = 'section';
+  secId.innerHTML = `
+    <label class="field">
+      Bot Name
+      <input type="text" id="inp-bot-name" value="${escapeHtml(bot.name)}" maxlength="32" />
+    </label>
+    <div class="grid-4">
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'translate' ? 'active' : ''}" data-gm="translate" title="Move Gizmo (T)">Move</button>
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'rotate' ? 'active' : ''}" data-gm="rotate" title="Rotate Body Gizmo (R)">Turn</button>
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'joint' ? 'active' : ''}" data-gm="joint" title="Rotate Selected Limb Gizmo (J)">Limb</button>
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'none' ? 'active' : ''}" data-gm="none" title="Hide Gizmo">Off</button>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline btn-sm" id="btn-ground-bot">Snap to Floor</button>
+      <button class="btn-outline btn-sm" id="btn-focus-bot">Frame in View</button>
+    </div>
+  `;
+  secId.querySelector('#inp-bot-name').addEventListener('input', (e) => {
+    bot.name = e.target.value || 'Bot';
+    document.getElementById('inspector-title').textContent = `Bot · ${bot.name}`;
+    renderOutliner();
+  });
+  secId.querySelectorAll('[data-gm]').forEach(btn => {
+    btn.addEventListener('click', () => setGizmoMode(btn.dataset.gm));
+  });
+  secId.querySelector('#btn-ground-bot').addEventListener('click', () => {
+    groundBot(bot);
+    syncInspectorLiveValues();
+    toast(`Snapped "${bot.name}" to floor`);
+  });
+  secId.querySelector('#btn-focus-bot').addEventListener('click', () => {
+    const pose = getActivePoseData();
+    const target = new THREE.Vector3(bot.position[0], bot.position[1] + 1.05 * bot.scale, bot.position[2]);
+    const dir = new THREE.Vector3(
+      pose.position[0] - target.x,
+      pose.position[1] - target.y,
+      pose.position[2] - target.z
+    );
+    if (dir.lengthSq() < 0.01) dir.set(0, 0.3, 1);
+    dir.normalize();
+    pose.yaw = Math.atan2(dir.x, dir.z);
+    pose.pitch = -Math.asin(THREE.MathUtils.clamp(dir.y, -0.99, 0.99));
+    applyViewCamera();
+    if (state.activeCameraId !== 'cameraman') {
+      const c = state.cameras.find(x => x.id === state.activeCameraId);
+      if (c) syncCameraRig(c);
+    }
+  });
+  body.appendChild(secId);
+
+  // Pose Presets & Interactive Limb Picker
+  const secPose = document.createElement('div');
+  secPose.className = 'section';
+  const presetBtns = Object.keys(POSE_PRESETS)
+    .map(name => `<button class="btn-outline btn-sm" data-pose="${name}">${name}</button>`)
+    .join('');
+
+  secPose.innerHTML = `
+    <div class="section-title">
+      <span>Quick Poses</span>
+      <button class="btn-sm btn-outline" id="btn-reset-pose">Reset</button>
+    </div>
+    <div class="grid-3">${presetBtns}</div>
+  `;
+  secPose.querySelectorAll('[data-pose]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      bot.joints = structuredClone(POSE_PRESETS[btn.dataset.pose]);
+      applyBotTransforms(bot);
+      groundBot(bot);
+      renderInspector();
+      toast(`Applied "${btn.dataset.pose}" pose to ${bot.name}`);
+    });
+  });
+  secPose.querySelector('#btn-reset-pose').addEventListener('click', () => {
+    bot.joints = ZERO_POSE();
+    applyBotTransforms(bot);
+    groundBot(bot);
+    renderInspector();
+  });
+  body.appendChild(secPose);
+
+  // Interactive SVG Limb Picker + Sliders
+  const secLimb = document.createElement('div');
+  secLimb.className = 'section';
+  const selJointDef = JOINT_DEFS.find(j => j.key === state.selectedJoint) || JOINT_DEFS[0];
+
+  secLimb.innerHTML = `
+    <div class="section-title">
+      <span>Limb Control</span>
+      <label class="pill-check" style="text-transform:none;letter-spacing:0;font-weight:500;">
+        <input type="checkbox" id="chk-all-joints" ${state.showAllJoints ? 'checked' : ''} /> All
+      </label>
+    </div>
+    <div class="limb-diagram">
+      <svg viewBox="0 0 160 190" aria-label="Bot Limb Picker">
+        <!-- Bones (front view: viewer's left = bot's RIGHT, viewer's right = bot's LEFT) -->
+        <line class="bone-line" x1="80" y1="26" x2="80" y2="54" />
+        <line class="bone-line" x1="80" y1="54" x2="80" y2="92" />
+        <line class="bone-line" x1="50" y1="54" x2="110" y2="54" />
+        <line class="bone-line" x1="50" y1="54" x2="34" y2="86" />
+        <line class="bone-line" x1="34" y1="86" x2="26" y2="118" />
+        <line class="bone-line" x1="110" y1="54" x2="126" y2="86" />
+        <line class="bone-line" x1="126" y1="86" x2="134" y2="118" />
+        <line class="bone-line" x1="65" y1="92" x2="62" y2="135" />
+        <line class="bone-line" x1="62" y1="135" x2="62" y2="176" />
+        <line class="bone-line" x1="95" y1="92" x2="98" y2="135" />
+        <line class="bone-line" x1="98" y1="135" x2="98" y2="176" />
+        <text x="20" y="138" fill="#667085" font-size="9" font-family="monospace">R</text>
+        <text x="132" y="138" fill="#667085" font-size="9" font-family="monospace">L</text>
+
+        <!-- Clickable Joint Nodes -->
+        <circle class="joint-node" data-joint="head" cx="80" cy="24" r="11"><title>Head</title></circle>
+        <circle class="joint-node" data-joint="torso" cx="80" cy="58" r="9"><title>Torso</title></circle>
+        <circle class="joint-node" data-joint="hips" cx="80" cy="92" r="9"><title>Hips / Pelvis</title></circle>
+
+        <circle class="joint-node" data-joint="rShoulder" cx="50" cy="54" r="8"><title>Right Shoulder</title></circle>
+        <circle class="joint-node" data-joint="rElbow" cx="34" cy="86" r="7"><title>Right Elbow</title></circle>
+
+        <circle class="joint-node" data-joint="lShoulder" cx="110" cy="54" r="8"><title>Left Shoulder</title></circle>
+        <circle class="joint-node" data-joint="lElbow" cx="126" cy="86" r="7"><title>Left Elbow</title></circle>
+
+        <circle class="joint-node" data-joint="rHip" cx="65" cy="98" r="8"><title>Right Thigh</title></circle>
+        <circle class="joint-node" data-joint="rKnee" cx="62" cy="135" r="7"><title>Right Knee</title></circle>
+
+        <circle class="joint-node" data-joint="lHip" cx="95" cy="98" r="8"><title>Left Thigh</title></circle>
+        <circle class="joint-node" data-joint="lKnee" cx="98" cy="135" r="7"><title>Left Knee</title></circle>
+      </svg>
+    </div>
+    <div class="limb-hint">Click any dot (or click a limb directly on the 3D bot!)</div>
+    <div id="joint-sliders-wrap" style="display:flex;flex-direction:column;gap:8px;margin-top:4px;"></div>
+    <button class="btn-outline btn-sm" id="btn-mirror-pose">Mirror R → L Pose</button>
+  `;
+
+  secLimb.querySelectorAll('.joint-node').forEach(node => {
+    node.classList.toggle('selected', node.dataset.joint === state.selectedJoint);
+    node.addEventListener('click', () => {
+      state.selectedJoint = node.dataset.joint;
+      refreshSelectionVisuals();
+      renderInspector();
+    });
+  });
+
+  secLimb.querySelector('#chk-all-joints').addEventListener('change', (e) => {
+    state.showAllJoints = e.target.checked;
+    renderInspector();
+  });
+
+  const wrap = secLimb.querySelector('#joint-sliders-wrap');
+  const jointsToShow = state.showAllJoints ? JOINT_DEFS : [selJointDef];
+
+  for (const jDef of jointsToShow) {
+    const vals = bot.joints[jDef.key];
+    const block = document.createElement('div');
+    block.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:6px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);';
+    block.innerHTML = `
+      <div class="row" style="justify-content:space-between;">
+        <span style="font-weight:600;font-size:11px;color:${jDef.key === state.selectedJoint ? '#fcd34d' : 'var(--text)'}">${jDef.label}</span>
+        <button class="btn-sm btn-outline" style="padding:1px 6px;font-size:10px;" data-reset="${jDef.key}">0°</button>
+      </div>
+      ${['X', 'Y', 'Z'].map((ax, i) => `
+        <div class="slider-row">
+          <span class="axis-tag axis-${ax.toLowerCase()}">${ax}</span>
+          <input type="range" min="${jDef.min[i]}" max="${jDef.max[i]}" step="1" value="${vals[i]}" data-j="${jDef.key}" data-ax="${i}" />
+          <span class="slider-val" data-jval="${jDef.key}-${i}">${vals[i]}°</span>
+        </div>
+      `).join('')}
+    `;
+    block.querySelectorAll('input[type="range"]').forEach(rng => {
+      rng.addEventListener('input', () => {
+        const v = Number(rng.value);
+        bot.joints[jDef.key][Number(rng.dataset.ax)] = v;
+        block.querySelector(`[data-jval="${jDef.key}-${rng.dataset.ax}"]`).textContent = `${v}°`;
+        applyBotTransforms(bot);
+      });
+    });
+    block.querySelector('[data-reset]').addEventListener('click', () => {
+      bot.joints[jDef.key] = [0, 0, 0];
+      applyBotTransforms(bot);
+      renderInspector();
+    });
+    wrap.appendChild(block);
+  }
+
+  secLimb.querySelector('#btn-mirror-pose').addEventListener('click', () => {
+    const mirror = (src) => [src[0], -src[1], -src[2]];
+    bot.joints.lShoulder = mirror(bot.joints.rShoulder);
+    bot.joints.lElbow = mirror(bot.joints.rElbow);
+    bot.joints.lHip = mirror(bot.joints.rHip);
+    bot.joints.lKnee = mirror(bot.joints.rKnee);
+    applyBotTransforms(bot);
+    renderInspector();
+    toast('Mirrored Right → Left limbs');
+  });
+
+  body.appendChild(secLimb);
+
+  // Customization: Colors, Finish, Head, Expression, Accessory
+  const secStyle = document.createElement('div');
+  secStyle.className = 'section';
+  secStyle.innerHTML = `
+    <div class="section-title">Appearance & Colors</div>
+    <div class="swatches">
+      ${COLOR_SWATCHES.map(c => `<button class="swatch" style="background:${c}" data-sw="${c}" title="${c}"></button>`).join('')}
+    </div>
+    <div class="grid-3">
+      <label class="field">Body<input type="color" id="col-pri" value="${bot.colors.primary}" /></label>
+      <label class="field">Joints<input type="color" id="col-sec" value="${bot.colors.secondary}" /></label>
+      <label class="field">Visor/Glow<input type="color" id="col-acc" value="${bot.colors.accent}" /></label>
+    </div>
+    <div class="grid-2">
+      <label class="field">
+        Finish
+        <select id="sel-finish">
+          <option value="matte">Matte</option>
+          <option value="satin">Satin</option>
+          <option value="glossy">Glossy</option>
+          <option value="metallic">Metallic</option>
+        </select>
+      </label>
+      <label class="field">
+        Head Shape
+        <select id="sel-head">
+          <option value="round">Round Bot</option>
+          <option value="boxy">Boxy Retro</option>
+          <option value="dome">Astro Dome</option>
+          <option value="sleek">Sleek Pill</option>
+        </select>
+      </label>
+    </div>
+    <div class="grid-2">
+      <label class="field">
+        Expression
+        <select id="sel-expr">
+          <option value="happy">Happy</option>
+          <option value="neutral">Neutral</option>
+          <option value="surprised">Surprised</option>
+          <option value="angry">Angry</option>
+          <option value="wink">Wink</option>
+          <option value="sleepy">Sleepy</option>
+          <option value="love">Love</option>
+          <option value="sunglasses">Sunglasses</option>
+        </select>
+      </label>
+      <label class="field">
+        Accessory
+        <select id="sel-acc">
+          <option value="antenna">Antenna</option>
+          <option value="headphones">Headphones</option>
+          <option value="tophat">Top Hat</option>
+          <option value="cap">Cap</option>
+          <option value="crown">Crown</option>
+          <option value="catears">Cat Ears</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+    </div>
+  `;
+  secStyle.querySelector('#sel-finish').value = bot.finish;
+  secStyle.querySelector('#sel-head').value = bot.headStyle;
+  secStyle.querySelector('#sel-expr').value = bot.expression;
+  secStyle.querySelector('#sel-acc').value = bot.accessory;
+
+  secStyle.querySelectorAll('[data-sw]').forEach(sw => {
+    sw.addEventListener('click', () => {
+      bot.colors.primary = sw.dataset.sw;
+      secStyle.querySelector('#col-pri').value = bot.colors.primary;
+      applyBotAppearance(bot);
+      renderOutliner();
+    });
+  });
+  secStyle.querySelector('#col-pri').addEventListener('input', (e) => { bot.colors.primary = e.target.value; applyBotAppearance(bot); renderOutliner(); });
+  secStyle.querySelector('#col-sec').addEventListener('input', (e) => { bot.colors.secondary = e.target.value; applyBotAppearance(bot); });
+  secStyle.querySelector('#col-acc').addEventListener('input', (e) => { bot.colors.accent = e.target.value; applyBotAppearance(bot); });
+  secStyle.querySelector('#sel-finish').addEventListener('change', (e) => { bot.finish = e.target.value; applyBotAppearance(bot); });
+  secStyle.querySelector('#sel-head').addEventListener('change', (e) => {
+    bot.headStyle = e.target.value;
+    bot.visual.buildHeadGeometry();
+    bot.visual.buildAccessory();
+    renderOutliner();
+  });
+  secStyle.querySelector('#sel-expr').addEventListener('change', (e) => {
+    bot.expression = e.target.value;
+    applyBotAppearance(bot);
+    renderOutliner();
+  });
+  secStyle.querySelector('#sel-acc').addEventListener('change', (e) => {
+    bot.accessory = e.target.value;
+    bot.visual.buildAccessory();
+  });
+  body.appendChild(secStyle);
+
+  // Transform sliders (Position, Rotation, Scale)
+  const secTr = document.createElement('div');
+  secTr.className = 'section';
+  secTr.innerHTML = `
+    <div class="section-title">Position & Scale</div>
+    <div class="slider-row">
+      <span class="axis-tag axis-x">X</span>
+      <input type="range" id="tr-bx" min="-15" max="15" step="0.05" value="${bot.position[0]}" />
+      <span class="slider-val" id="val-bx">${bot.position[0].toFixed(2)}</span>
+    </div>
+    <div class="slider-row">
+      <span class="axis-tag axis-y">Y</span>
+      <input type="range" id="tr-by" min="0" max="8" step="0.05" value="${bot.position[1]}" />
+      <span class="slider-val" id="val-by">${bot.position[1].toFixed(2)}</span>
+    </div>
+    <div class="slider-row">
+      <span class="axis-tag axis-z">Z</span>
+      <input type="range" id="tr-bz" min="-15" max="15" step="0.05" value="${bot.position[2]}" />
+      <span class="slider-val" id="val-bz">${bot.position[2].toFixed(2)}</span>
+    </div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">Turn Y</span>
+      <input type="range" id="tr-bry" min="-180" max="180" step="1" value="${bot.rotationY}" />
+      <span class="slider-val" id="val-bry">${Math.round(bot.rotationY)}°</span>
+    </div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">Scale</span>
+      <input type="range" id="tr-bs" min="0.4" max="2.5" step="0.05" value="${bot.scale}" />
+      <span class="slider-val" id="val-bs">${bot.scale.toFixed(2)}×</span>
+    </div>
+  `;
+  const bindB = (id, cb) => secTr.querySelector(id).addEventListener('input', (e) => { cb(Number(e.target.value)); applyBotTransforms(bot); refreshSelectionVisuals(); });
+  bindB('#tr-bx', v => { bot.position[0] = v; secTr.querySelector('#val-bx').textContent = v.toFixed(2); });
+  bindB('#tr-by', v => { bot.position[1] = v; secTr.querySelector('#val-by').textContent = v.toFixed(2); });
+  bindB('#tr-bz', v => { bot.position[2] = v; secTr.querySelector('#val-bz').textContent = v.toFixed(2); });
+  bindB('#tr-bry', v => { bot.rotationY = v; secTr.querySelector('#val-bry').textContent = `${Math.round(v)}°`; });
+  bindB('#tr-bs', v => { bot.scale = v; secTr.querySelector('#val-bs').textContent = `${v.toFixed(2)}×`; });
+  body.appendChild(secTr);
+}
+
+function renderCamInspector(cam, body) {
+  const isLive = state.activeCameraId === cam.id;
+  const sec = document.createElement('div');
+  sec.className = 'section';
+  sec.innerHTML = `
+    <label class="field">
+      Camera Name
+      <input type="text" id="inp-cam-name" value="${escapeHtml(cam.name)}" maxlength="32" />
+    </label>
+    <div class="grid-2">
+      <button class="${isLive ? 'btn-cyan' : 'btn-outline'} btn-sm" id="btn-cam-pov">${isLive ? '● Viewing Live' : 'Switch to POV'}</button>
+      <button class="btn-primary btn-sm" id="btn-cam-snap">Snap Shot</button>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline btn-sm" id="btn-cam-pilot">Pilot in FPS</button>
+      <button class="btn-outline btn-sm" id="btn-cam-match">Match Cam Man</button>
+    </div>
+    <button class="btn-outline btn-sm" id="btn-cam-lookbot">Aim at First Selected/Nearest Bot</button>
+  `;
+  sec.querySelector('#inp-cam-name').addEventListener('input', (e) => {
+    cam.name = e.target.value || 'Cam';
+    document.getElementById('inspector-title').textContent = `Camera · ${cam.name}`;
+    updateStatusHUD();
+    renderOutliner();
+  });
+  sec.querySelector('#btn-cam-pov').addEventListener('click', () => {
+    setActiveCamera(isLive ? 'cameraman' : cam.id);
+    renderInspector();
+  });
+  sec.querySelector('#btn-cam-snap').addEventListener('click', () => captureScreenshot(cam.id));
+  sec.querySelector('#btn-cam-pilot').addEventListener('click', () => {
+    setActiveCamera(cam.id);
+    enterFPSMode();
+  });
+  sec.querySelector('#btn-cam-match').addEventListener('click', () => {
+    cam.position = [...state.cameraMan.position];
+    cam.yaw = state.cameraMan.yaw;
+    cam.pitch = state.cameraMan.pitch;
+    cam.roll = 0;
+    cam.fov = state.cameraMan.fov;
+    syncCameraRig(cam);
+    if (state.activeCameraId === cam.id) applyViewCamera();
+    renderInspector();
+    toast(`Updated "${cam.name}" to Camera Man's POV`, 'cyan');
+  });
+  sec.querySelector('#btn-cam-lookbot').addEventListener('click', () => {
+    if (!state.bots.length) return toast('No bots in scene to aim at', 'red');
+    const targetBot = state.bots.reduce((best, b) => {
+      const d = Math.hypot(b.position[0] - cam.position[0], b.position[2] - cam.position[2]);
+      return (!best || d < best.d) ? { b, d } : best;
+    }, null).b;
+    const dx = cam.position[0] - targetBot.position[0];
+    const dy = cam.position[1] - (targetBot.position[1] + 1.15 * targetBot.scale);
+    const dz = cam.position[2] - targetBot.position[2];
+    const len = Math.max(0.001, Math.hypot(dx, dy, dz));
+    cam.yaw = Math.atan2(dx, dz);
+    cam.pitch = -Math.asin(THREE.MathUtils.clamp(dy / len, -0.99, 0.99));
+    syncCameraRig(cam);
+    if (state.activeCameraId === cam.id) applyViewCamera();
+    renderInspector();
+    toast(`Aimed "${cam.name}" at ${targetBot.name}`, 'cyan');
+  });
+  body.appendChild(sec);
+
+  // Lens / FOV Controls
+  const secLens = document.createElement('div');
+  secLens.className = 'section';
+  secLens.innerHTML = `
+    <div class="section-title">Lens & FOV</div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">FOV</span>
+      <input type="range" id="cam-fov" min="14" max="95" step="1" value="${Math.round(cam.fov)}" />
+      <span class="slider-val" id="val-cfov">${Math.round(cam.fov)}°</span>
+    </div>
+    <div class="grid-3" style="grid-template-columns:repeat(5,1fr)">
+      ${LENS_PRESETS.map(p => `<button class="btn-outline btn-sm" style="padding:3px 2px;font-size:10px;" data-fov="${p.fov}">${p.label}</button>`).join('')}
+    </div>
+  `;
+  secLens.querySelector('#cam-fov').addEventListener('input', (e) => {
+    cam.fov = Number(e.target.value);
+    secLens.querySelector('#val-cfov').textContent = `${Math.round(cam.fov)}°`;
+    syncCameraRig(cam);
+    if (state.activeCameraId === cam.id) applyViewCamera();
+  });
+  secLens.querySelectorAll('[data-fov]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      cam.fov = Number(btn.dataset.fov);
+      secLens.querySelector('#cam-fov').value = cam.fov;
+      secLens.querySelector('#val-cfov').textContent = `${cam.fov}°`;
+      syncCameraRig(cam);
+      if (state.activeCameraId === cam.id) applyViewCamera();
+    });
+  });
+  body.appendChild(secLens);
+
+  // Transform sliders
+  const secTr = document.createElement('div');
+  secTr.className = 'section';
+  secTr.innerHTML = `
+    <div class="section-title">Transform</div>
+    <div class="slider-row">
+      <span class="axis-tag axis-x">X</span>
+      <input type="range" id="cam-px" min="-20" max="20" step="0.05" value="${cam.position[0]}" />
+      <span class="slider-val" id="val-cpx">${cam.position[0].toFixed(2)}</span>
+    </div>
+    <div class="slider-row">
+      <span class="axis-tag axis-y">Y</span>
+      <input type="range" id="cam-py" min="0.15" max="15" step="0.05" value="${cam.position[1]}" />
+      <span class="slider-val" id="val-cpy">${cam.position[1].toFixed(2)}</span>
+    </div>
+    <div class="slider-row">
+      <span class="axis-tag axis-z">Z</span>
+      <input type="range" id="cam-pz" min="-20" max="20" step="0.05" value="${cam.position[2]}" />
+      <span class="slider-val" id="val-cpz">${cam.position[2].toFixed(2)}</span>
+    </div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">Yaw (Pan)</span>
+      <input type="range" id="cam-yaw" min="-180" max="180" step="1" value="${Math.round(deg(cam.yaw))}" />
+      <span class="slider-val" id="val-cyaw">${Math.round(deg(cam.yaw))}°</span>
+    </div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">Pitch (Tilt)</span>
+      <input type="range" id="cam-pitch" min="-89" max="89" step="1" value="${Math.round(deg(cam.pitch))}" />
+      <span class="slider-val" id="val-cpitch">${Math.round(deg(cam.pitch))}°</span>
+    </div>
+    <div class="slider-row wide-label">
+      <span style="font-size:11px;color:var(--text-dim)">Dutch Roll</span>
+      <input type="range" id="cam-roll" min="-45" max="45" step="1" value="${Math.round(deg(cam.roll || 0))}" />
+      <span class="slider-val" id="val-croll">${Math.round(deg(cam.roll || 0))}°</span>
+    </div>
+    <div class="muted-note">You can also click "Switch to POV" -> "Pilot in FPS" to adjust this camera directly with WASD + mouse.</div>
+  `;
+  const bindC = (id, cb) => secTr.querySelector(id).addEventListener('input', (e) => {
+    cb(Number(e.target.value));
+    syncCameraRig(cam);
+    if (state.activeCameraId === cam.id) applyViewCamera();
+  });
+  bindC('#cam-px', v => { cam.position[0] = v; secTr.querySelector('#val-cpx').textContent = v.toFixed(2); });
+  bindC('#cam-py', v => { cam.position[1] = v; secTr.querySelector('#val-cpy').textContent = v.toFixed(2); });
+  bindC('#cam-pz', v => { cam.position[2] = v; secTr.querySelector('#val-cpz').textContent = v.toFixed(2); });
+  bindC('#cam-yaw', v => { cam.yaw = rad(v); secTr.querySelector('#val-cyaw').textContent = `${v}°`; });
+  bindC('#cam-pitch', v => { cam.pitch = rad(v); secTr.querySelector('#val-cpitch').textContent = `${v}°`; });
+  bindC('#cam-roll', v => { cam.roll = rad(v); secTr.querySelector('#val-croll').textContent = `${v}°`; });
+  body.appendChild(secTr);
+}
+
+function renderPropInspector(prop, body) {
+  const sec = document.createElement('div');
+  sec.className = 'section';
+  sec.innerHTML = `
+    <label class="field">Name<input type="text" id="inp-prop-name" value="${escapeHtml(prop.name)}" /></label>
+    <div class="row">
+      <label class="field">Color<input type="color" id="col-prop" value="${prop.color}" /></label>
+      <div class="swatches grow">
+        ${['#64748b','#475569','#94a3b8','#78716c','#b45309','#0f766e','#334155','#e2e8f0'].map(c => `<button class="swatch" style="background:${c}" data-psw="${c}"></button>`).join('')}
+      </div>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'translate' ? 'active' : ''}" data-pgm="translate">Move Gizmo</button>
+      <button class="btn-outline btn-sm ${state.gizmoMode === 'rotate' ? 'active' : ''}" data-pgm="rotate">Rotate Gizmo</button>
+    </div>
+    <div class="section-title" style="margin-top:4px;">Position & Rotation</div>
+    <div class="slider-row"><span class="axis-tag axis-x">X</span><input type="range" id="pr-px" min="-15" max="15" step="0.1" value="${prop.position[0]}" /><span class="slider-val" id="val-ppx">${prop.position[0].toFixed(1)}</span></div>
+    <div class="slider-row"><span class="axis-tag axis-y">Y</span><input type="range" id="pr-py" min="0" max="8" step="0.1" value="${prop.position[1]}" /><span class="slider-val" id="val-ppy">${prop.position[1].toFixed(1)}</span></div>
+    <div class="slider-row"><span class="axis-tag axis-z">Z</span><input type="range" id="pr-pz" min="-15" max="15" step="0.1" value="${prop.position[2]}" /><span class="slider-val" id="val-ppz">${prop.position[2].toFixed(1)}</span></div>
+    <div class="slider-row wide-label"><span style="font-size:11px;color:var(--text-dim)">Turn Y</span><input type="range" id="pr-ry" min="-180" max="180" step="1" value="${prop.rotation[1]}" /><span class="slider-val" id="val-pry">${Math.round(prop.rotation[1])}°</span></div>
+    <div class="slider-row wide-label"><span style="font-size:11px;color:var(--text-dim)">Scale All</span><input type="range" id="pr-sc" min="0.3" max="3.5" step="0.05" value="${prop.scale[0]}" /><span class="slider-val" id="val-psc">${prop.scale[0].toFixed(2)}×</span></div>
+  `;
+  sec.querySelector('#inp-prop-name').addEventListener('input', (e) => { prop.name = e.target.value || 'Prop'; renderOutliner(); });
+  sec.querySelector('#col-prop').addEventListener('input', (e) => { prop.color = e.target.value; applyPropTransform(prop); renderOutliner(); });
+  sec.querySelectorAll('[data-psw]').forEach(s => s.addEventListener('click', () => { prop.color = s.dataset.psw; sec.querySelector('#col-prop').value = prop.color; applyPropTransform(prop); renderOutliner(); }));
+  sec.querySelectorAll('[data-pgm]').forEach(b => b.addEventListener('click', () => setGizmoMode(b.dataset.pgm)));
+  const bindP = (id, cb) => sec.querySelector(id).addEventListener('input', (e) => { cb(Number(e.target.value)); applyPropTransform(prop); });
+  bindP('#pr-px', v => { prop.position[0] = v; sec.querySelector('#val-ppx').textContent = v.toFixed(1); });
+  bindP('#pr-py', v => { prop.position[1] = v; sec.querySelector('#val-ppy').textContent = v.toFixed(1); });
+  bindP('#pr-pz', v => { prop.position[2] = v; sec.querySelector('#val-ppz').textContent = v.toFixed(1); });
+  bindP('#pr-ry', v => { prop.rotation[1] = v; sec.querySelector('#val-pry').textContent = `${Math.round(v)}°`; });
+  bindP('#pr-sc', v => { prop.scale = [v, v, v]; sec.querySelector('#val-psc').textContent = `${v.toFixed(2)}×`; });
+  body.appendChild(sec);
+}
+
+// Fast live sync when dragging 3D gizmos or flying stationary cameras
+function syncInspectorLiveValues() {
+  if (!state.selected) return;
+  if (state.selected.kind === 'bot') {
+    const bot = state.bots.find(b => b.id === state.selected.id);
+    if (!bot) return;
+    const set = (id, val, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+      const vt = document.getElementById(id.replace('tr-', 'val-'));
+      if (vt) vt.textContent = txt;
+    };
+    set('tr-bx', bot.position[0], bot.position[0].toFixed(2));
+    set('tr-by', bot.position[1], bot.position[1].toFixed(2));
+    set('tr-bz', bot.position[2], bot.position[2].toFixed(2));
+    set('tr-bry', bot.rotationY, `${Math.round(bot.rotationY)}°`);
+    if (state.gizmoMode === 'joint') {
+      const vals = bot.joints[state.selectedJoint];
+      if (vals) {
+        for (let i = 0; i < 3; i++) {
+          const inp = document.querySelector(`input[data-j="${state.selectedJoint}"][data-ax="${i}"]`);
+          const lbl = document.querySelector(`[data-jval="${state.selectedJoint}-${i}"]`);
+          if (inp) inp.value = vals[i];
+          if (lbl) lbl.textContent = `${vals[i]}°`;
+        }
+      }
+    }
+  } else if (state.selected.kind === 'cam') {
+    const cam = state.cameras.find(c => c.id === state.selected.id);
+    if (!cam) return;
+    const upd = (id, v, t) => {
+      const el = document.getElementById(id);
+      const vl = document.getElementById(id.replace('cam-', 'val-c'));
+      if (el) el.value = v;
+      if (vl) vl.textContent = t;
+    };
+    upd('cam-px', cam.position[0], cam.position[0].toFixed(2));
+    upd('cam-py', cam.position[1], cam.position[1].toFixed(2));
+    upd('cam-pz', cam.position[2], cam.position[2].toFixed(2));
+    upd('cam-yaw', Math.round(deg(cam.yaw)), `${Math.round(deg(cam.yaw))}°`);
+    upd('cam-pitch', Math.round(deg(cam.pitch)), `${Math.round(deg(cam.pitch))}°`);
+    upd('cam-roll', Math.round(deg(cam.roll || 0)), `${Math.round(deg(cam.roll || 0))}°`);
+  } else if (state.selected.kind === 'prop') {
+    const prop = state.props.find(p => p.id === state.selected.id);
+    if (!prop) return;
+    const upd = (id, v, t) => {
+      const el = document.getElementById(id);
+      const vl = document.getElementById(id.replace('pr-', 'val-p'));
+      if (el) el.value = v;
+      if (vl) vl.textContent = t;
+    };
+    upd('pr-px', prop.position[0], prop.position[0].toFixed(1));
+    upd('pr-py', prop.position[1], prop.position[1].toFixed(1));
+    upd('pr-pz', prop.position[2], prop.position[2].toFixed(1));
+    upd('pr-ry', prop.rotation[1], `${Math.round(prop.rotation[1])}°`);
+  }
+}
+
+/* ============================================================================
+   HUD Status, Frame Guides & Toasts
+============================================================================ */
+
+function updateStatusHUD() {
+  const statusEl = document.getElementById('cam-status');
+  const bottomBar = document.getElementById('bottom-bar');
+  const fpsBtn = document.getElementById('fps-btn-label');
+
+  const isCM = state.activeCameraId === 'cameraman';
+  const camName = isCM ? 'CAM MAN' : (state.cameras.find(c => c.id === state.activeCameraId)?.name || 'CAM').toUpperCase();
+
+  statusEl.innerHTML = `<span class="live-dot"></span>${state.isPointerLocked ? (isCM ? 'WALKING: ' : 'PILOTING: ') : ''}${escapeHtml(camName)}`;
+  statusEl.classList.toggle('pilot', !isCM);
+  bottomBar.classList.toggle('fps-active', state.isPointerLocked);
+  fpsBtn.textContent = state.isPointerLocked ? 'Esc to Unlock' : (isCM ? 'Walk FPS' : 'Pilot Cam');
+}
+
+function updateFrameGuide() {
+  const box = document.getElementById('frame-box');
+  const guideThirds = document.getElementById('guide-thirds');
+  const fullThirds = document.getElementById('full-thirds');
+
+  if (state.frameGuide === 'none') {
+    box.classList.remove('show');
+    guideThirds.classList.remove('show');
+    fullThirds.classList.toggle('show', state.showThirds);
+    return;
+  }
+
+  fullThirds.classList.remove('show');
+  const [rw, rh] = state.frameGuide.split(':').map(Number);
+  const ratio = rw / rh;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  let w = vw * 0.92;
+  let h = w / ratio;
+  if (h > vh * 0.88) {
+    h = vh * 0.88;
+    w = h * ratio;
+  }
+  box.style.width = `${Math.round(w)}px`;
+  box.style.height = `${Math.round(h)}px`;
+  box.classList.add('show');
+  guideThirds.classList.toggle('show', state.showThirds);
+}
+
+function toggleHUD() {
+  state.hudHidden = !state.hudHidden;
+  document.getElementById('hud').classList.toggle('hidden-ui', state.hudHidden);
+  if (state.hudHidden) toast('HUD hidden — press H to restore', 'cyan');
+}
+
+function toast(msg, tone = '') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${tone}`;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity 0.25s';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 260);
+  }, 2400);
+}
+
+/* ============================================================================
+   Event Wiring (Buttons & Controls)
+============================================================================ */
+
+document.getElementById('btn-fps').addEventListener('click', enterFPSMode);
+document.getElementById('btn-drop-cam').addEventListener('click', dropStationaryCameraFromPOV);
+document.getElementById('btn-add-cam-panel').addEventListener('click', dropStationaryCameraFromPOV);
+document.getElementById('btn-shot').addEventListener('click', () => captureScreenshot());
+document.getElementById('btn-toggle-hud').addEventListener('click', toggleHUD);
+
+document.getElementById('btn-add-bot').addEventListener('click', () => {
+  const b = summonBot({}, true);
+  toast(`Summoned bot buddy "${b.name}"!`, 'green');
+});
+
+// Gallery Modal
+document.getElementById('btn-gallery').addEventListener('click', () => {
+  renderGallery();
+  document.getElementById('gallery-modal').classList.add('open');
+});
+document.getElementById('btn-close-gallery').addEventListener('click', () => {
+  document.getElementById('gallery-modal').classList.remove('open');
+});
+document.getElementById('gallery-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'gallery-modal') e.target.classList.remove('open');
+});
+document.getElementById('lightbox').addEventListener('click', (e) => {
+  if (e.target.id === 'lightbox' || e.target.id === 'lightbox-img') {
+    document.getElementById('lightbox').classList.remove('open');
+  }
+});
+document.getElementById('btn-clear-shots').addEventListener('click', () => {
+  state.screenshots = [];
+  renderGallery();
+});
+document.getElementById('btn-dl-all').addEventListener('click', () => {
+  if (!state.screenshots.length) return;
+  state.screenshots.forEach((s, idx) => {
+    setTimeout(() => {
+      const safeName = s.cameraName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      triggerDownload(s.dataUrl, `previs-${safeName}-${s.fileSafeTime}.png`);
+    }, idx * 240);
+  });
+  toast(`Downloading ${state.screenshots.length} screenshot(s)...`, 'cyan');
+});
+
+// Sync auto-download checkboxes
+const syncAutoDl = (val) => {
+  state.autoDownload = val;
+  document.getElementById('chk-auto-dl').checked = val;
+  document.getElementById('chk-auto-dl-modal').checked = val;
+};
+document.getElementById('chk-auto-dl').addEventListener('change', e => syncAutoDl(e.target.checked));
+document.getElementById('chk-auto-dl-modal').addEventListener('change', e => syncAutoDl(e.target.checked));
+
+// Save / Load Project
+const fileInput = document.getElementById('file-load');
+document.getElementById('btn-save').addEventListener('click', saveProjectFile);
+document.getElementById('btn-save-2').addEventListener('click', saveProjectFile);
+document.getElementById('btn-load').addEventListener('click', () => fileInput.click());
+document.getElementById('btn-load-2').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      loadProjectData(parsed);
+      toast(`Loaded project "${file.name}"!`, 'green');
+    } catch (err) {
+      toast(`Failed to load project: ${err.message}`, 'red');
+    }
+  };
+  reader.readAsText(file);
+  fileInput.value = '';
+});
+
+// Reset Scene
+document.getElementById('btn-reset-scene').addEventListener('click', () => {
+  clearSceneEntities();
+  state.botCounter = 1;
+  state.camCounter = 1;
+  state.propCounter = 1;
+  state.cameraMan = { position: [0, 1.72, 5.4], yaw: 0, pitch: -0.07, roll: 0, fov: 50, speed: 6.0 };
+  applyMood('studio');
+  loadStarterScene();
+  toast('Reset to default studio scene', 'cyan');
+});
+
+// Left dock tabs
+document.querySelectorAll('.dock-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.dock-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+  });
+});
+
+// Collapse panels
+document.getElementById('btn-collapse-left').addEventListener('click', (e) => {
+  const dock = document.getElementById('left-dock');
+  dock.classList.toggle('collapsed');
+  e.target.textContent = dock.classList.contains('collapsed') ? '+' : '−';
+});
+document.getElementById('btn-collapse-right').addEventListener('click', (e) => {
+  const dock = document.getElementById('right-dock');
+  dock.classList.toggle('collapsed');
+  e.target.textContent = dock.classList.contains('collapsed') ? '+' : '−';
+});
+
+// Scene settings
+document.querySelectorAll('.mood-btn').forEach(btn => {
+  btn.addEventListener('click', () => applyMood(btn.dataset.mood));
+});
+document.getElementById('chk-grid').addEventListener('change', e => {
+  state.showGrid = e.target.checked;
+  gridHelper.visible = state.showGrid;
+});
+document.getElementById('chk-grid-in-shot').addEventListener('change', e => {
+  state.keepGridInShot = e.target.checked;
+});
+document.getElementById('chk-show-rigs').addEventListener('change', e => {
+  state.showCameraRigs = e.target.checked;
+  state.cameras.forEach(syncCameraRig);
+});
+document.getElementById('sel-frame-guide').addEventListener('change', e => {
+  state.frameGuide = e.target.value;
+  updateFrameGuide();
+});
+document.getElementById('chk-thirds').addEventListener('change', e => {
+  state.showThirds = e.target.checked;
+  updateFrameGuide();
+});
+
+// Add Props
+document.querySelectorAll('.prop-add').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const type = btn.dataset.type;
+    const pose = getActivePoseData();
+    const dropDist = 3.2;
+    const px = round2(pose.position[0] - Math.sin(pose.yaw) * dropDist);
+    const pz = round2(pose.position[2] - Math.cos(pose.yaw) * dropDist);
+    addProp(type, { position: [px, 0, pz] }, true);
+    toast(`Added stage prop: ${type}`);
+  });
+});
+
+// Window resize
+window.addEventListener('resize', () => {
+  viewCamera.aspect = window.innerWidth / window.innerHeight;
+  viewCamera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  updateFrameGuide();
+});
+
+/* ============================================================================
+   Starter Scene & Main Loop
+============================================================================ */
+
+function loadStarterScene() {
+  // Simple previs blocks for immediate depth & scale
+  addProp('cube', { name: 'Riser Box', color: '#475569', position: [-2.1, 0, -1.6], scale: [1.4, 0.7, 1.4] }, false);
+  addProp('pillar', { name: 'Stage Pillar', color: '#334155', position: [3.2, 0, -3.5], scale: [1, 1, 1] }, false);
+
+  // Two charming bot buddies ready to pose!
+  const nova = summonBot({
+    name: 'Nova',
+    position: [-0.85, 0, 0.2],
+    rotationY: 20,
+    colors: { primary: '#38bdf8', secondary: '#1e293b', accent: '#fef08a' },
+    headStyle: 'round',
+    expression: 'happy',
+    accessory: 'antenna',
+    joints: structuredClone(POSE_PRESETS.Wave),
+  }, false);
+
+  summonBot({
+    name: 'Atlas',
+    position: [0.95, 0, -0.35],
+    rotationY: -26,
+    colors: { primary: '#f59e0b', secondary: '#1c1917', accent: '#7dd3fc' },
+    headStyle: 'boxy',
+    expression: 'sunglasses',
+    accessory: 'headphones',
+    joints: structuredClone(POSE_PRESETS.Think),
+  }, false);
+
+  // One starter stationary camera so user immediately sees the camera system
+  createStationaryCamera({
+    name: 'Wide Master',
+    position: [-3.4, 1.55, 3.6],
+    yaw: -0.78,
+    pitch: -0.08,
+    roll: 0,
+    fov: 42,
+  }, false);
+
+  setActiveCamera('cameraman');
+  selectEntity('bot', nova.id);
+}
+
+loadStarterScene();
+updateFrameGuide();
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  updateCameraMovement(dt);
+  renderer.render(scene, viewCamera);
+}
+animate();
+
+</script>
+</body>
+</html>
